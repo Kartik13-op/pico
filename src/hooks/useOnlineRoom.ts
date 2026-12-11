@@ -8,6 +8,8 @@ import {
   WordyOnlineRoomState,
 } from '@/src/types/pico';
 
+const ROOM_SERVER_URL = import.meta.env.VITE_ROOM_SERVER_URL?.replace(/\/+$/, '');
+
 export interface IncomingRoomAction {
   seq: number;
   seat: number;
@@ -24,6 +26,8 @@ export interface WordyMyBoardState {
 
 export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) => void) {
   const wsRef = useRef<WebSocket | null>(null);
+  const wsRoomKeyRef = useRef<string | null>(null);
+  const connectingRef = useRef<{ key: string; promise: Promise<WebSocket> } | null>(null);
   const seqRef = useRef(0);
   const onStartedRef = useRef(onGameStarted);
   onStartedRef.current = onGameStarted;
@@ -39,29 +43,65 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
   const [wordyMyBoard, setWordyMyBoard] = useState<WordyMyBoardState | null>(null);
   const [wordyInvalidMsg, setWordyInvalidMsg] = useState<string>('');
 
-  const ensureSocket = useCallback((): Promise<WebSocket> => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+  const ensureSocket = useCallback((roomCode?: string): Promise<WebSocket> => {
+    const socketKey = ROOM_SERVER_URL ? roomCode?.trim().toUpperCase() || '' : 'same-origin';
+    if (ROOM_SERVER_URL && !socketKey) {
+      const connectionError = new Error('Enter a room code to connect to the room server.');
+      setError(connectionError.message);
+      return Promise.reject(connectionError);
+    }
+
+    if (
+      wsRef.current?.readyState === WebSocket.OPEN &&
+      wsRoomKeyRef.current === socketKey
+    ) {
       return Promise.resolve(wsRef.current);
     }
 
-    return new Promise((resolve, reject) => {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+    if (
+      wsRef.current?.readyState === WebSocket.CONNECTING &&
+      connectingRef.current?.key === socketKey
+    ) {
+      return connectingRef.current.promise;
+    }
+
+    wsRef.current?.close();
+    setConnected(false);
+
+    const socketUrl = ROOM_SERVER_URL
+      ? `${ROOM_SERVER_URL.replace(/^http/, 'ws')}/ws/${encodeURIComponent(socketKey)}`
+      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
+
+    const promise = new Promise<WebSocket>((resolve, reject) => {
+      const ws = new WebSocket(socketUrl);
       wsRef.current = ws;
+      wsRoomKeyRef.current = socketKey;
 
       ws.onopen = () => {
+        if (wsRef.current !== ws) {
+          ws.close();
+          reject(new Error('WebSocket connection was replaced.'));
+          return;
+        }
+        connectingRef.current = null;
         setConnected(true);
         setError('');
         resolve(ws);
       };
 
       ws.onerror = () => {
-        setError('Could not connect to room server.');
-        reject(new Error('WS connection failed'));
+        if (wsRef.current === ws) {
+          setError('Could not connect to room server.');
+          connectingRef.current = null;
+        }
+        reject(new Error('Could not connect to room server.'));
       };
 
       ws.onclose = () => {
-        setConnected(false);
+        if (wsRef.current === ws) {
+          setConnected(false);
+          connectingRef.current = null;
+        }
       };
 
       ws.onmessage = (evt) => {
@@ -116,6 +156,9 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
         }
       };
     });
+
+    connectingRef.current = { key: socketKey, promise };
+    return promise;
   }, []);
 
   useEffect(() => {
@@ -138,8 +181,22 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
       isPrivate = false,
       password = '',
     ) => {
+      setError('');
       try {
-        const ws = await ensureSocket();
+        let roomCode: string | undefined;
+        if (ROOM_SERVER_URL) {
+          const response = await fetch(`${ROOM_SERVER_URL}/api/rooms`, { method: 'POST' });
+          if (!response.ok) {
+            throw new Error(`Could not allocate a room (HTTP ${response.status}).`);
+          }
+          const allocation = (await response.json()) as { code?: unknown };
+          if (typeof allocation.code !== 'string' || !allocation.code) {
+            throw new Error('Room server returned an invalid room code.');
+          }
+          roomCode = allocation.code;
+        }
+
+        const ws = await ensureSocket(roomCode);
         ws.send(
           JSON.stringify({
             type: 'room:create',
@@ -150,8 +207,12 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
             password,
           }),
         );
-      } catch {
-        // handled via error state
+      } catch (connectionError) {
+        setError(
+          connectionError instanceof Error
+            ? connectionError.message
+            : 'Could not create a room.',
+        );
       }
     },
     [ensureSocket],
@@ -165,11 +226,17 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
 
   const joinRoom = useCallback(
     async (code: string, name: string, avatar?: AvatarProfile, password = '') => {
+      setError('');
       try {
-        const ws = await ensureSocket();
+        const roomCode = code.trim().toUpperCase();
+        const ws = await ensureSocket(ROOM_SERVER_URL ? roomCode : undefined);
         ws.send(JSON.stringify({ type: 'room:join', code, name, avatar, password }));
-      } catch {
-        // handled via error state
+      } catch (connectionError) {
+        setError(
+          connectionError instanceof Error
+            ? connectionError.message
+            : 'Could not join the room.',
+        );
       }
     },
     [ensureSocket],
