@@ -1,0 +1,8 @@
+{
+  "name": "Pico",
+  "description": "Cozy 1 to 4 player couch splitscreen, touch, keyboard, and online party and board games.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

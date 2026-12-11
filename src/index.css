@@ -1,0 +1,161 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fredoka", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  :root {
+    --pico-cream: #faf7f2;
+    --pico-pebble: #f1ece3;
+    --pico-espresso: #2b2825;
+    --pico-stone: #6e685f;
+    --pico-red: #f28482;
+    --pico-red-soft: #fce8e6;
+    --pico-blue: #6ba4e8;
+    --pico-blue-soft: #e6f0fc;
+    --pico-yellow: #f2c14e;
+    --pico-yellow-soft: #fdf5dc;
+    --pico-green: #6cc49e;
+    --pico-green-soft: #e5f7ee;
+  }
+
+  html,
+  body {
+    background-color: var(--pico-cream);
+    color: var(--pico-espresso);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pico-bob {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-5px) scale(0.98, 1.03);
+  }
+}
+
+@keyframes pico-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes pico-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  60% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-pico-bob {
+  animation: pico-bob 2.8s ease-in-out infinite;
+}
+
+.animate-pico-shake {
+  animation: pico-shake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.animate-pico-pop {
+  animation: pico-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes pico-count-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pico-dice-tumble {
+  0% {
+    transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
+  }
+  25% {
+    transform: rotateX(160deg) rotateY(90deg) rotateZ(45deg) scale(1.12);
+  }
+  50% {
+    transform: rotateX(310deg) rotateY(220deg) rotateZ(120deg) scale(1.06);
+  }
+  75% {
+    transform: rotateX(490deg) rotateY(340deg) rotateZ(220deg) scale(1.1);
+  }
+  100% {
+    transform: rotateX(720deg) rotateY(360deg) rotateZ(360deg) scale(1);
+  }
+}
+
+.animate-pico-count {
+  animation: pico-count-pop 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-pico-dice-tumble {
+  animation: pico-dice-tumble 0.42s linear infinite;
+}
+
+.pico-perspective {
+  perspective: 700px;
+}
+
+.pico-preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.pico-backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.pico-rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pico-bob,
+  .animate-pico-shake,
+  .animate-pico-pop,
+  .animate-pico-count,
+  .animate-pico-dice-tumble {
+    animation: none;
+  }
+}
+
