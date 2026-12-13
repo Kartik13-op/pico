@@ -661,15 +661,20 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
 
     const visibleShips = captain.ships.filter((s) => showSecretSubs || s.hits >= s.length);
 
+    const boardWidthClass =
+      seatMeta.length <= 2
+        ? 'w-[min(88vw,440px)] md:w-[min(42vw,58dvh)] md:max-w-[480px]'
+        : 'w-[min(88vw,360px)] md:w-[min(38vw,35dvh)] md:min-w-[260px] md:max-w-[380px]';
+
     return (
       <div
         key={captain.seat}
-        className={`flex flex-col items-center gap-2 transition-all duration-200 ${
+        className={`${boardWidthClass} flex flex-col items-center gap-2 transition-all duration-200 ${
           isShooterOwnBoard ? 'opacity-55 scale-[0.97]' : captain.eliminated ? 'opacity-50' : 'opacity-100'
         }`}
       >
         {/* Simple Name + Avatar Header next to their water */}
-        <div className="w-full max-w-[300px] flex items-center justify-between gap-2 px-1">
+        <div className="w-full flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2 min-w-0">
             <div data-subhunt-avatar={captain.seat} className="shrink-0">
               <PicoBuddySvg
@@ -703,7 +708,7 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
             backgroundColor: theme.soft,
             borderColor: isShooterOwnBoard ? theme.border : '#2B2825',
           }}
-          className="relative w-full max-w-[300px] aspect-square rounded-2xl border-[3px] p-1.5 shadow-sm"
+          className="relative w-full aspect-square rounded-2xl border-[3px] p-1.5 shadow-sm"
         >
           <div
             style={gridTemplateStyle}
@@ -1137,7 +1142,7 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
             </div>
 
             {/* Clean Player Waters Grid: 2x2 on PC (scrolls for 5-7 online), scrollable column on mobile */}
-            <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 gap-6 justify-items-center">
+            <div className="w-full max-w-5xl grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 justify-items-center">
               {seatMeta.map((m) => {
                 const cap = waters[m.seat];
                 return cap ? renderWaterPanel(cap) : null;
