@@ -1,6 +1,6 @@
 {
   "name": "Pico",
-  "description": "Cozy 1 to 4 player couch splitscreen, touch, keyboard, and online party and board games.",
+  "description": "Play 14 cozy 2D party, board, word, and drawing games solo, on one couch with up to 4 players, or online with 7 friends in Pico.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -5,6 +5,8 @@ import { AvatarStudioView } from '@/src/components/AvatarStudioView';
 import { CoopLibraryView } from '@/src/components/CoopLibraryView';
 import { OnlineRoomView } from '@/src/components/OnlineRoomView';
 import { InGameChatDrawer, SpectatorEnclosedView } from '@/src/components/OnlineOverlayWidgets';
+import { LegalDocsModal } from '@/src/components/LegalDocsModal';
+import { LegalTabId, PICO_EULA_STORAGE_KEY } from '@/src/data/legalDocs';
 import { useOnlineRoom } from '@/src/hooks/useOnlineRoom';
 import {
   buildDirectMatchSetup,
@@ -20,6 +22,7 @@ import {
   GAMES_CATALOG,
   GameCatalogItem,
   GameId,
+  GameMatchConfig,
   MatchSetupConfig,
 } from '@/src/types/pico';
 import { WordyGame } from '@/src/games/WordyGame';
@@ -36,6 +39,17 @@ import { PoolGame } from '@/src/games/PoolGame';
 import { FlappyDuelGame } from '@/src/games/FlappyDuelGame';
 import { SubHuntGame } from '@/src/games/SubHuntGame';
 import { DrawPhoneGame } from '@/src/games/DrawPhoneGame';
+import { CrownTagGame } from '@/src/games/CrownTagGame';
+import { BerryDropGame } from '@/src/games/BerryDropGame';
+import { TileDropGame } from '@/src/games/TileDropGame';
+import { DotsBoxesGame } from '@/src/games/DotsBoxesGame';
+import { SpyAgentGame } from '@/src/games/SpyAgentGame';
+import { QuipClashGame } from '@/src/games/QuipClashGame';
+import { SnakeArenaGame } from '@/src/games/SnakeArenaGame';
+import { HotPotatoGame } from '@/src/games/HotPotatoGame';
+import { RedLightGame } from '@/src/games/RedLightGame';
+import { ConnectFourGame } from '@/src/games/ConnectFourGame';
+import { SnapReflexGame } from '@/src/games/SnapReflexGame';
 
 type ScreenView = 'dashboard' | 'avatar-studio' | 'coop-library' | 'online-room' | 'game';
 
@@ -70,6 +84,26 @@ export default function App() {
   const [sfxOn, setSfxOn] = useState(true);
   const [savedAvatars, setSavedAvatars] = useState<AvatarProfile[]>(() => loadSavedAvatars());
   const [squadPrefs, setSquadPrefs] = useState<DashboardSquadPrefs>(() => loadSquadPrefs());
+  const [eulaAccepted, setEulaAccepted] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && localStorage.getItem(PICO_EULA_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [legalModal, setLegalModal] = useState<{
+    open: boolean;
+    mode: 'gate' | 'view';
+    tab: LegalTabId;
+  }>(() => {
+    if (typeof window !== 'undefined') {
+      const legal = new URLSearchParams(window.location.search).get('legal');
+      if (legal === 'toc' || legal === 'eula' || legal === 'privacy') {
+        return { open: true, mode: 'view', tab: legal };
+      }
+    }
+    return { open: false, mode: 'view', tab: 'toc' };
+  });
 
   const online = useOnlineRoom((startedGameId, startedRoom) => {
     const activeHumans = Math.max(1, startedRoom.activePlayerIds?.length || startedRoom.members.length);
@@ -79,6 +113,7 @@ export default function App() {
       botCount,
       teamMode: 'ffa',
       inputMode: 'touch',
+      gameConfig: startedRoom.gameConfig,
     });
     setActiveGame(startedGameId);
     setView('game');
@@ -121,7 +156,7 @@ export default function App() {
   }, []);
 
   const handleLaunchCoopGame = useCallback(
-    (game: GameCatalogItem) => {
+    (game: GameCatalogItem, gameConfig?: GameMatchConfig) => {
       soundEngine.unlock();
       online.leaveRoom();
       const setup = buildDirectMatchSetup(
@@ -132,6 +167,7 @@ export default function App() {
         game.supportsTeams,
         squadPrefs,
         savedAvatars,
+        gameConfig,
       );
       setActiveSetup(setup);
       setActiveGame(game.id);
@@ -146,6 +182,7 @@ export default function App() {
     mySeat: onlineMySeat,
     incomingAction: onlineIncomingAction,
     sendGameAction: onlineSendGameAction,
+    subscribeActions: onlineSubscribeActions,
     sendSpectatorSnapshot: onlineSendSpectatorSnapshot,
     backToLobby: onlineBackToLobby,
   } = online;
@@ -193,11 +230,13 @@ export default function App() {
       memberSeats: activeMembers.map((m) => m.seat),
       botSeats: onlineRoom.botSeats || [],
       memberAvatars,
+      gameConfig: onlineRoom.gameConfig,
       sendAction: (action: unknown) => onlineSendGameAction(activeGame, action),
       incomingAction:
         onlineIncomingAction && onlineIncomingAction.gameId === activeGame
           ? { seq: onlineIncomingAction.seq, action: onlineIncomingAction.action }
           : null,
+      subscribeActions: onlineSubscribeActions,
       sendSpectatorSnapshot: onlineSendSpectatorSnapshot,
     };
   }, [
@@ -208,6 +247,7 @@ export default function App() {
     onlineRoom,
     onlineSendGameAction,
     onlineSendSpectatorSnapshot,
+    onlineSubscribeActions,
     savedAvatars,
   ]);
 
@@ -249,6 +289,42 @@ export default function App() {
               onForceDraw={online.drawPhoneForceDraw}
               onSubmitDrawing={online.drawPhoneSubmitDrawing}
               onForceReveal={online.drawPhoneForceReveal}
+              onExit={exitActiveGame}
+              musicOn={musicOn}
+              sfxOn={sfxOn}
+              onToggleMusic={handleToggleMusic}
+              onToggleSfx={handleToggleSfx}
+            />
+          );
+        case 'spyagent':
+          return (
+            <SpyAgentGame
+              room={online.room}
+              clientId={online.clientId}
+              isHost={online.isHost}
+              spyState={online.spyAgentState}
+              onSendChat={online.sendChat}
+              onStartVote={online.spyStartVote}
+              onSubmitVote={online.spySubmitVote}
+              onSpyGuess={online.spyGuessLocation}
+              onExit={exitActiveGame}
+              musicOn={musicOn}
+              sfxOn={sfxOn}
+              onToggleMusic={handleToggleMusic}
+              onToggleSfx={handleToggleSfx}
+            />
+          );
+        case 'quipclash':
+          return (
+            <QuipClashGame
+              room={online.room}
+              clientId={online.clientId}
+              isHost={online.isHost}
+              quipState={online.quipClashState}
+              onSubmitAnswer={online.quipSubmitAnswer}
+              onForceVote={online.quipForceVote}
+              onSubmitVote={online.quipSubmitVote}
+              onNextRound={online.quipNextRound}
               onExit={exitActiveGame}
               musicOn={musicOn}
               sfxOn={sfxOn}
@@ -301,6 +377,24 @@ export default function App() {
           return <FlappyDuelGame {...shared} />;
         case 'subhunt':
           return <SubHuntGame {...shared} onlineRole={onlineBridge} />;
+        case 'crowntag':
+          return <CrownTagGame {...shared} onlineRole={onlineBridge} />;
+        case 'berrydrop':
+          return <BerryDropGame {...shared} onlineRole={onlineBridge} />;
+        case 'tiledrop':
+          return <TileDropGame {...shared} onlineRole={onlineBridge} />;
+        case 'dots':
+          return <DotsBoxesGame {...shared} onlineRole={onlineBridge} />;
+        case 'snake':
+          return <SnakeArenaGame {...shared} onlineRole={onlineBridge} />;
+        case 'hotpotato':
+          return <HotPotatoGame {...shared} onlineRole={onlineBridge} />;
+        case 'redlight':
+          return <RedLightGame {...shared} onlineRole={onlineBridge} />;
+        case 'connect4':
+          return <ConnectFourGame {...shared} onlineRole={onlineBridge} />;
+        case 'reaction':
+          return <SnapReflexGame {...shared} onlineRole={onlineBridge} />;
       }
     };
 
@@ -320,10 +414,19 @@ export default function App() {
 
   // 2. Widened Edit Avatar Studio Screen
   if (view === 'avatar-studio') {
+    const inOnlineLobby = Boolean(online.room && returnFromStudio === 'online-room');
+    const takenColorIndices = online.room
+      ? online.room.members
+          .filter((m) => m.id !== online.clientId && typeof m.avatar?.colorIndex === 'number')
+          .map((m) => m.avatar!.colorIndex)
+      : [];
     return (
       <AvatarStudioView
         avatars={savedAvatars}
         initialSeat={studioSeat}
+        takenColorIndices={takenColorIndices}
+        onlineAvatarOverride={inOnlineLobby ? online.me?.avatar : undefined}
+        singleOnlineSeatMode={inOnlineLobby}
         onSave={(nextAvatars) => {
           setSavedAvatars(nextAvatars);
           saveCustomAvatars(nextAvatars);
@@ -337,7 +440,7 @@ export default function App() {
     );
   }
 
-  // 3. Direct-Launch Co-op Game Library Screen
+  // 3. Co-op Game Library Screen (with Game Info & Config Modal)
   if (view === 'coop-library') {
     return (
       <CoopLibraryView
@@ -349,54 +452,93 @@ export default function App() {
     );
   }
 
-  // 4. Online Room Screen (Host/Join, 7P Lobby, Ready, Cutoff, Live Text Chat)
+  // 4. Online Room Screen
   if (view === 'online-room') {
+    const showEulaGate = !eulaAccepted;
     return (
-      <OnlineRoomView
-        room={online.room}
-        clientId={online.clientId}
-        error={online.error}
-        isHost={online.isHost}
-        myAvatar={savedAvatars[0]}
-        onBack={() => setView('dashboard')}
-        onOpenAvatarStudio={() => {
-          setStudioSeat(0);
-          setReturnFromStudio('online-room');
-          setView('avatar-studio');
-        }}
-        onCreate={online.createRoom}
-        onJoin={online.joinRoom}
-        onToggleReady={online.toggleReady}
-        onTogglePrivate={online.togglePrivate}
-        onSendChat={online.sendChat}
-        onSelectGame={online.selectGame}
-        onStartGame={online.startRoomGame}
-        onLeave={online.leaveRoom}
-      />
+      <>
+        <OnlineRoomView
+          room={online.room}
+          clientId={online.clientId}
+          error={online.error}
+          isHost={online.isHost}
+          myAvatar={savedAvatars[0]}
+          openRooms={online.openRooms}
+          loadingOpenRooms={online.loadingOpenRooms}
+          onRefreshOpenRooms={online.fetchOpenRooms}
+          onOpenLegalDocs={() => setLegalModal({ open: true, mode: 'view', tab: 'toc' })}
+          onBack={() => setView('dashboard')}
+          onOpenAvatarStudio={() => {
+            setStudioSeat(0);
+            setReturnFromStudio('online-room');
+            setView('avatar-studio');
+          }}
+          onCreate={online.createRoom}
+          onJoin={online.joinRoom}
+          onToggleReady={online.toggleReady}
+          onTogglePrivate={online.togglePrivate}
+          onSendChat={online.sendChat}
+          onSelectGame={online.selectGame}
+          onStartGame={online.startRoomGame}
+          onLeave={online.leaveRoom}
+        />
+        <LegalDocsModal
+          open={showEulaGate || legalModal.open}
+          mode={showEulaGate ? 'gate' : 'view'}
+          initialTab={legalModal.tab}
+          onAccept={() => {
+            try {
+              localStorage.setItem(PICO_EULA_STORAGE_KEY, '1');
+            } catch {
+              // ignore storage failures
+            }
+            setEulaAccepted(true);
+            setLegalModal((prev) => ({ ...prev, open: false }));
+          }}
+          onClose={() => {
+            if (showEulaGate) {
+              setView('dashboard');
+            } else {
+              setLegalModal((prev) => ({ ...prev, open: false }));
+            }
+          }}
+        />
+      </>
     );
   }
 
   // 5. Primary Dashboard Screen
   return (
-    <DashboardView
-      savedAvatars={savedAvatars}
-      squadPrefs={squadPrefs}
-      onUpdateSquadPrefs={handleUpdateSquadPrefs}
-      onOpenAvatarStudio={(initialSeat = 0) => {
-        setStudioSeat(initialSeat);
-        setReturnFromStudio('dashboard');
-        setView('avatar-studio');
-      }}
-      onOpenCoopLibrary={() => {
-        online.leaveRoom();
-        setView('coop-library');
-      }}
-      onOpenOnlineRoom={() => setView('online-room')}
-      musicOn={musicOn}
-      sfxOn={sfxOn}
-      onToggleMusic={handleToggleMusic}
-      onToggleSfx={handleToggleSfx}
-      onlineRoomCode={online.room?.code}
-    />
+    <>
+      <DashboardView
+        savedAvatars={savedAvatars}
+        squadPrefs={squadPrefs}
+        onUpdateSquadPrefs={handleUpdateSquadPrefs}
+        onOpenAvatarStudio={(initialSeat = 0) => {
+          setStudioSeat(initialSeat);
+          setReturnFromStudio('dashboard');
+          setView('avatar-studio');
+        }}
+        onOpenCoopLibrary={() => {
+          online.leaveRoom();
+          setView('coop-library');
+        }}
+        onOpenOnlineRoom={() => setView('online-room')}
+        onOpenLegalDocs={(tab = 'toc') =>
+          setLegalModal({ open: true, mode: 'view', tab })
+        }
+        musicOn={musicOn}
+        sfxOn={sfxOn}
+        onToggleMusic={handleToggleMusic}
+        onToggleSfx={handleToggleSfx}
+        onlineRoomCode={online.room?.code}
+      />
+      <LegalDocsModal
+        open={legalModal.open}
+        mode="view"
+        initialTab={legalModal.tab}
+        onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
+      />
+    </>
   );
 }

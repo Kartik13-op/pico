@@ -6,19 +6,21 @@ import {
   DeviceCategory,
   GAMES_CATALOG,
   GameCatalogItem,
+  GameMatchConfig,
   GenreCategory,
   PlayerCountCategory,
   SkillLevel,
 } from '@/src/types/pico';
 import { DashboardSquadPrefs, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { GameEmblemSvg, PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
+import { GameInfoConfigModal } from '@/src/components/GameInfoConfigModal';
 import { soundEngine } from '@/src/audio/soundEngine';
 
 interface CoopLibraryViewProps {
   savedAvatars: AvatarProfile[];
   squadPrefs: DashboardSquadPrefs;
   onBack: () => void;
-  onLaunchGame: (game: GameCatalogItem) => void;
+  onLaunchGame: (game: GameCatalogItem, config?: GameMatchConfig) => void;
 }
 
 export const CoopLibraryView: React.FC<CoopLibraryViewProps> = ({
@@ -31,8 +33,9 @@ export const CoopLibraryView: React.FC<CoopLibraryViewProps> = ({
   const [genreFilter, setGenreFilter] = useState<GenreCategory>('all');
   const [deviceFilter, setDeviceFilter] = useState<DeviceCategory>('all');
   const [skillFilter, setSkillFilter] = useState<SkillLevel>('all');
+  const [inspectingGame, setInspectingGame] = useState<GameCatalogItem | null>(null);
 
-  const coopGames = useMemo(() => GAMES_CATALOG.filter((g) => !g.onlineOnly), [ ]);
+  const coopGames = useMemo(() => GAMES_CATALOG.filter((g) => !g.onlineOnly), []);
 
   const filteredGames = useMemo(() => {
     return coopGames.filter((g) => {
@@ -80,7 +83,7 @@ export const CoopLibraryView: React.FC<CoopLibraryViewProps> = ({
               Co-op Library
             </h1>
             <p className="text-xs text-[#6E685F]">
-              Tap any game to launch immediately with your squad
+              Tap any game card to view rules, choose modes, and play with your squad
             </p>
           </div>
         </div>
@@ -181,7 +184,7 @@ export const CoopLibraryView: React.FC<CoopLibraryViewProps> = ({
               onClick={() => {
                 soundEngine.unlock();
                 soundEngine.play('click');
-                onLaunchGame(game);
+                setInspectingGame(game);
               }}
               style={{ backgroundColor: game.surfaceTint }}
               className="group relative text-left rounded-3xl border-2 border-[#2B2825]/18 hover:border-[#2B2825] px-5 pt-4 pb-4 flex flex-col justify-between gap-3 transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer min-h-[140px]"
@@ -213,13 +216,26 @@ export const CoopLibraryView: React.FC<CoopLibraryViewProps> = ({
                 </span>
                 <span className="flex items-center gap-1 text-[#1E5E42] font-bold shrink-0">
                   <Play className="w-3 h-3 fill-current" />
-                  <span>Play</span>
+                  <span>Info &amp; Play</span>
                 </span>
               </div>
             </button>
           ))}
         </div>
       </main>
+
+      <GameInfoConfigModal
+        game={inspectingGame}
+        mode="coop"
+        playerCount={activeMembers.length}
+        initialConfig={{ teamMode: squadPrefs.teamMode }}
+        onClose={() => setInspectingGame(null)}
+        onStart={(config) => {
+          const target = inspectingGame;
+          setInspectingGame(null);
+          if (target) onLaunchGame(target, config);
+        }}
+      />
     </div>
   );
 };

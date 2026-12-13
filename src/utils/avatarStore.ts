@@ -147,6 +147,7 @@ export function buildDirectMatchSetup(
   supportsTeams: boolean,
   prefs: DashboardSquadPrefs,
   savedAvatars: AvatarProfile[],
+  gameConfig?: import('@/src/types/pico').GameMatchConfig,
 ): MatchSetupConfig {
   const cappedMax = Math.min(4, maxPlayers);
   const selected: MatchSeatConfig[] = [];
@@ -185,9 +186,11 @@ export function buildDirectMatchSetup(
 
   // Games needing at least 2 participants (like Sumo, Ludo, Sub Hunt, Blaster Maze, Color Splash, Air Hockey)
   const needsOpponent =
-    gameId !== 'wordy' && gameId !== 'memory' && gameId !== 'flappy' && minPlayers >= 1;
+    gameId !== 'wordy' && gameId !== 'memory' && gameId !== 'flappy' && gameId !== 'berrydrop' && gameId !== 'dots' && minPlayers >= 1;
   const effectiveMin =
-    gameId === 'wordy' || gameId === 'memory' || gameId === 'flappy' ? 1 : Math.max(2, minPlayers);
+    gameId === 'wordy' || gameId === 'memory' || gameId === 'flappy' || gameId === 'berrydrop' || gameId === 'dots'
+      ? 1
+      : Math.max(2, minPlayers);
 
   if (needsOpponent && selected.length < effectiveMin && cappedMax >= 2) {
     const nextSeat = [1, 2, 3].find((s) => s < cappedMax && !selected.some((x) => x.seat === s));
@@ -223,12 +226,14 @@ export function buildDirectMatchSetup(
 
   const humanCount = compacted.filter((s) => !s.isBot).length;
   const botCount = compacted.filter((s) => s.isBot).length;
+  const desiredTeamMode = gameConfig?.teamMode ?? prefs.teamMode;
 
   return {
     humanCount,
     botCount,
-    teamMode: supportsTeams && compacted.length === 4 ? prefs.teamMode : 'ffa',
+    teamMode: supportsTeams && compacted.length === 4 ? desiredTeamMode : 'ffa',
     inputMode: prefs.inputMode,
     seats: compacted,
+    gameConfig,
   };
 }

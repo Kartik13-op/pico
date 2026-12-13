@@ -21,6 +21,26 @@ interface CornerPadProps {
   hideKeysHint?: boolean;
 }
 
+/**
+ * Quantizes any touch joystick drag angle to 45-degree increments (8-way)
+ * so mobile stick players match the 8-way directional constraint of PC keyboard players.
+ */
+export function snapStickTo45Degrees(dx: number, dy: number, maxRadius = 32): StickVec {
+  const dist = Math.hypot(dx, dy);
+  if (dist < 6) {
+    return { x: 0, y: 0 };
+  }
+  const angle = Math.atan2(dy, dx);
+  const step = Math.PI / 4; // 45 degrees
+  const snappedAngle = Math.round(angle / step) * step;
+  const clampedDist = Math.min(maxRadius, dist);
+  const mag = clampedDist >= maxRadius * 0.42 ? 1 : clampedDist / maxRadius;
+  return {
+    x: Number((Math.cos(snappedAngle) * mag).toFixed(4)),
+    y: Number((Math.sin(snappedAngle) * mag).toFixed(4)),
+  };
+}
+
 export const CornerTouchPad: React.FC<CornerPadProps> = ({
   seat,
   avatar,
@@ -52,18 +72,25 @@ export const CornerTouchPad: React.FC<CornerPadProps> = ({
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxRadius) {
-      dx = (dx / dist) * maxRadius;
-      dy = (dy / dist) * maxRadius;
+
+    if (dist < 6) {
+      setKnob({ x: 0, y: 0 });
+      onVectorChange({ x: 0, y: 0 });
+      return;
     }
-    setKnob({ x: dx, y: dy });
-    onVectorChange({
-      x: Math.abs(dx) < 4 ? 0 : dx / maxRadius,
-      y: Math.abs(dy) < 4 ? 0 : dy / maxRadius,
+
+    const vec = snapStickTo45Degrees(dx, dy, maxRadius);
+    const visualDist = Math.min(maxRadius, dist);
+    const angle = Math.atan2(dy, dx);
+    const snappedAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+    setKnob({
+      x: Math.cos(snappedAngle) * visualDist,
+      y: Math.sin(snappedAngle) * visualDist,
     });
+    onVectorChange(vec);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -101,7 +128,7 @@ export const CornerTouchPad: React.FC<CornerPadProps> = ({
           onPointerUp={resetStick}
           onPointerCancel={resetStick}
           role="application"
-          aria-label={`${label} movement stick`}
+          aria-label={`${label} 8-way movement stick`}
           style={{
             backgroundColor: theme.soft,
             borderColor: theme.solid,
@@ -109,12 +136,21 @@ export const CornerTouchPad: React.FC<CornerPadProps> = ({
           }}
           className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full border-[3px] flex items-center justify-center shadow-sm cursor-grab active:cursor-grabbing"
         >
-          {/* Crosshair guide */}
+          {/* 8-way 45° snap ticks */}
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+            <span
+              key={deg}
+              style={{
+                backgroundColor: theme.ink,
+                transform: `rotate(${deg}deg) translateY(-38px)`,
+              }}
+              className="absolute w-1 h-2 rounded-full opacity-25 pointer-events-none"
+            />
+          ))}
           <div
-            className="w-10 h-10 rounded-full border border-dashed opacity-35"
+            className="w-10 h-10 rounded-full border border-dashed opacity-35 pointer-events-none"
             style={{ borderColor: theme.ink }}
           />
-          {/* Draggable Avatar Thumb Knob */}
           <div
             style={{
               transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,

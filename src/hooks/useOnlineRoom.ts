@@ -3,8 +3,12 @@ import {
   AvatarProfile,
   DrawPhoneRoomState,
   GameId,
+  GameMatchConfig,
   OnlineRoom,
+  OpenRoomSummary,
+  QuipClashRoomState,
   SpectatorSnapshot,
+  SpyAgentRoomState,
   WordyOnlineRoomState,
 } from '@/src/types/pico';
 
@@ -29,6 +33,7 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
   const wsRoomKeyRef = useRef<string | null>(null);
   const connectingRef = useRef<{ key: string; promise: Promise<WebSocket> } | null>(null);
   const seqRef = useRef(0);
+  const actionListenersRef = useRef<Set<(act: IncomingRoomAction) => void>>(new Set());
   const onStartedRef = useRef(onGameStarted);
   onStartedRef.current = onGameStarted;
 
@@ -42,6 +47,17 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
   const [wordyState, setWordyState] = useState<WordyOnlineRoomState | null>(null);
   const [wordyMyBoard, setWordyMyBoard] = useState<WordyMyBoardState | null>(null);
   const [wordyInvalidMsg, setWordyInvalidMsg] = useState<string>('');
+  const [spyAgentState, setSpyAgentState] = useState<SpyAgentRoomState | null>(null);
+  const [quipClashState, setQuipClashState] = useState<QuipClashRoomState | null>(null);
+  const [openRooms, setOpenRooms] = useState<OpenRoomSummary[]>([]);
+  const [loadingOpenRooms, setLoadingOpenRooms] = useState(false);
+
+  const subscribeActions = useCallback((cb: (act: IncomingRoomAction) => void) => {
+    actionListenersRef.current.add(cb);
+    return () => {
+      actionListenersRef.current.delete(cb);
+    };
+  }, []);
 
   const ensureSocket = useCallback((roomCode?: string): Promise<WebSocket> => {
     const socketKey = ROOM_SERVER_URL ? roomCode?.trim().toUpperCase() || '' : 'same-origin';
@@ -117,6 +133,8 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
               setDrawPhoneState(null);
               setWordyState(null);
               setWordyMyBoard(null);
+              setSpyAgentState(null);
+              setQuipClashState(null);
               setIncomingAction(null);
             }
           } else if (msg.type === 'room:started') {
@@ -129,12 +147,20 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
             );
           } else if (msg.type === 'room:action') {
             seqRef.current += 1;
-            setIncomingAction({
+            const act: IncomingRoomAction = {
               seq: seqRef.current,
               seat: msg.seat,
               gameId: msg.gameId,
               action: msg.action,
+            };
+            actionListenersRef.current.forEach((cb) => {
+              try {
+                cb(act);
+              } catch {
+                // ignore listener errors
+              }
             });
+            setIncomingAction(act);
           } else if (msg.type === 'drawphone:state') {
             setDrawPhoneState(msg.state as DrawPhoneRoomState);
           } else if (msg.type === 'wordy:state') {
@@ -143,11 +169,17 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
             setWordyInvalidMsg('');
           } else if (msg.type === 'wordy:invalid') {
             setWordyInvalidMsg(String(msg.message || 'Invalid word'));
+          } else if (msg.type === 'spyagent:state') {
+            setSpyAgentState(msg.state as SpyAgentRoomState);
+          } else if (msg.type === 'quipclash:state') {
+            setQuipClashState(msg.state as QuipClashRoomState);
           } else if (msg.type === 'room:left') {
             setRoom(null);
             setDrawPhoneState(null);
             setWordyState(null);
             setWordyMyBoard(null);
+            setSpyAgentState(null);
+            setQuipClashState(null);
           } else if (msg.type === 'room:error') {
             setError(String(msg.message || 'Room error'));
           }
@@ -258,13 +290,14 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
   );
 
   const selectGame = useCallback(
-    (gameId: GameId) => sendRaw({ type: 'room:select_game', gameId }),
+    (gameId: GameId, gameConfig?: GameMatchConfig) =>
+      sendRaw({ type: 'room:select_game', gameId, gameConfig }),
     [sendRaw],
   );
 
   const startRoomGame = useCallback(
-    (selectedPlayerIds?: string[], fillBots = false) =>
-      sendRaw({ type: 'room:start', selectedPlayerIds, fillBots }),
+    (selectedPlayerIds?: string[], fillBots = false, gameConfig?: GameMatchConfig, gameId?: GameId) =>
+      sendRaw({ type: 'room:start', selectedPlayerIds, fillBots, gameConfig, gameId }),
     [sendRaw],
   );
 
@@ -274,6 +307,8 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
     setDrawPhoneState(null);
     setWordyState(null);
     setWordyMyBoard(null);
+    setSpyAgentState(null);
+    setQuipClashState(null);
   }, [sendRaw]);
 
   const backToLobby = useCallback(() => sendRaw({ type: 'room:back_to_lobby' }), [sendRaw]);
@@ -322,6 +357,48 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
     [sendRaw],
   );
 
+  // Secret Spy actions
+  const spyStartVote = useCallback(() => sendRaw({ type: 'spyagent:start_vote' }), [sendRaw]);
+  const spySubmitVote = useCallback(
+    (targetId: string) => sendRaw({ type: 'spyagent:vote', targetId }),
+    [sendRaw],
+  );
+  const spyGuessLocation = useCallback(
+    (location: string) => sendRaw({ type: 'spyagent:spy_guess', location }),
+    [sendRaw],
+  );
+
+  // Caption Clash actions
+  const quipSubmitAnswer = useCallback(
+    (text: string) => sendRaw({ type: 'quipclash:submit', text }),
+    [sendRaw],
+  );
+  const quipForceVote = useCallback(() => sendRaw({ type: 'quipclash:force_vote' }), [sendRaw]);
+  const quipSubmitVote = useCallback(
+    (answerId: string) => sendRaw({ type: 'quipclash:vote', answerId }),
+    [sendRaw],
+  );
+  const quipNextRound = useCallback(() => sendRaw({ type: 'quipclash:next' }), [sendRaw]);
+
+  const fetchOpenRooms = useCallback(async () => {
+    setLoadingOpenRooms(true);
+    try {
+      const endpoint = ROOM_SERVER_URL ? `${ROOM_SERVER_URL}/api/rooms` : '/api/rooms';
+      const response = await fetch(endpoint);
+      if (!response.ok) {
+        throw new Error(`Could not fetch open rooms (HTTP ${response.status}).`);
+      }
+      const data = (await response.json()) as { rooms?: OpenRoomSummary[] };
+      setOpenRooms(Array.isArray(data.rooms) ? data.rooms : []);
+    } catch (fetchErr) {
+      setError(
+        fetchErr instanceof Error ? fetchErr.message : 'Could not fetch open rooms.',
+      );
+    } finally {
+      setLoadingOpenRooms(false);
+    }
+  }, []);
+
   const me = room?.members.find((m) => m.id === clientId);
   const mySeat = me?.seat ?? 0;
   const isHost = Boolean(room && room.hostId === clientId);
@@ -337,10 +414,13 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
     isHost,
     isSpectator,
     incomingAction,
+    subscribeActions,
     drawPhoneState,
     wordyState,
     wordyMyBoard,
     wordyInvalidMsg,
+    spyAgentState,
+    quipClashState,
     createRoom,
     joinRoom,
     updateAvatar,
@@ -359,6 +439,16 @@ export function useOnlineRoom(onGameStarted: (gameId: GameId, room: OnlineRoom) 
     wordySetupWord,
     wordySubmitGuess,
     wordyForceResults,
+    spyStartVote,
+    spySubmitVote,
+    spyGuessLocation,
+    quipSubmitAnswer,
+    quipForceVote,
+    quipSubmitVote,
+    quipNextRound,
     togglePrivate,
+    openRooms,
+    loadingOpenRooms,
+    fetchOpenRooms,
   };
 }

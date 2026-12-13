@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
-import { TurnCornerOverlay } from '@/src/components/TurnCornerOverlay';
+import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
 import { ChessPieceSvg } from '@/src/components/svg/ChessPieceSvg';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
@@ -186,125 +186,129 @@ export const ChessGame: React.FC<ChessProps> = ({
         { label: `${seatAvatars[1].name} Captures`, value: state.capturedW.length },
       ]}
     >
-      <TurnCornerOverlay
-        players={[
-          { seat: 0, avatar: seatAvatars[0], detail: `Ivory · ${state.capturedB.length}` },
-          {
-            seat: 1,
-            avatar: seatAvatars[1],
-            isBot: seatAvatars[1].isBot,
-            detail: `Espresso · ${state.capturedW.length}`,
-          },
-        ]}
-        activeSeat={activeSeat}
-      />
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full max-w-4xl mx-auto px-3 pt-12 pb-14 flex flex-col items-center justify-center gap-2">
-        {/* Top Captured Strip + Bot Strength */}
-        <div className="w-[min(86vw,60dvh)] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1 min-h-[22px]">
-            {state.capturedW.map((p, i) => (
-              <ChessPieceSvg key={i} type={p.type} color={p.color} size={18} />
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
+      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
+        <div className="flex flex-col items-center gap-2 shrink-0">
+          {/* Top Captured Strip */}
+          <div className="w-[min(86vw,60dvh)] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1 min-h-[22px]">
+              {state.capturedW.map((p, i) => (
+                <ChessPieceSvg key={i} type={p.type} color={p.color} size={18} />
+              ))}
+            </div>
             {state.status === 'check' && (
               <span className="px-2.5 py-0.5 rounded-lg bg-[#FCE8E6] border border-[#F28482] text-xs font-bold text-[#9E3331]">
                 Check!
               </span>
             )}
-            {mode === 'bot' && !isOnline && (
+          </div>
+
+          {/* 8x8 Cozy Sage & Cream Chessboard */}
+          <div className="relative w-[min(86vw,60dvh)] lg:w-[min(54vw,70dvh)] aspect-square rounded-2xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FAF7F2]">
+            <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+              {rows.map((r) =>
+                cols.map((c) => {
+                  const isDark = (r + c) % 2 === 1;
+                  const piece = state.board[r][c];
+                  const isSelected = selected?.r === r && selected?.c === c;
+                  const isLegalTarget = legalMovesForSelected.some((m) => m.to.r === r && m.to.c === c);
+                  const isLastMove =
+                    (state.lastMove?.from.r === r && state.lastMove?.from.c === c) ||
+                    (state.lastMove?.to.r === r && state.lastMove?.to.c === c);
+                  const isCheckSq = checkedKing?.r === r && checkedKing?.c === c;
+
+                  let bg = isDark ? '#BDD4C5' : '#FAF7F2';
+                  if (isLastMove) bg = isDark ? '#D5DEAA' : '#EFEEC8';
+                  if (isSelected) bg = '#F2C14E';
+                  if (isCheckSq) bg = '#F28482';
+
+                  return (
+                    <button
+                      key={`${r}-${c}`}
+                      type="button"
+                      onClick={() => handleSquareClick(r, c)}
+                      aria-label={`Square ${String.fromCharCode(97 + c)}${8 - r}${
+                        piece ? ` ${piece.color === 'w' ? 'white' : 'black'} ${piece.type}` : ''
+                      }`}
+                      style={{ backgroundColor: bg }}
+                      className="relative flex items-center justify-center w-full h-full focus-visible:outline-2 focus-visible:outline-[#2B2825] cursor-pointer"
+                    >
+                      {piece && (
+                        <ChessPieceSvg type={piece.type} color={piece.color} size={44} />
+                      )}
+                      {isLegalTarget && !piece && (
+                        <span className="w-3.5 h-3.5 rounded-full bg-[#2B2825]/25 pointer-events-none" />
+                      )}
+                      {isLegalTarget && piece && (
+                        <span className="absolute inset-1 rounded-full border-[3px] border-[#2B2825]/40 pointer-events-none" />
+                      )}
+                    </button>
+                  );
+                }),
+              )}
+            </div>
+
+            {pendingPromo && (
+              <div className="absolute inset-0 bg-[#2B2825]/35 flex items-center justify-center p-4">
+                <div className="bg-[#FAF7F2] border-2 border-[#2B2825] rounded-2xl p-4 flex flex-col items-center gap-3 shadow-lg">
+                  <span className="font-display font-bold text-sm">Promote Pawn</span>
+                  <div className="flex items-center gap-2">
+                    {(['q', 'r', 'b', 'n'] as Exclude<PieceType, 'p' | 'k'>[]).map((pt) => (
+                      <button
+                        key={pt}
+                        type="button"
+                        onClick={() =>
+                          commitMove({
+                            from: pendingPromo.from,
+                            to: pendingPromo.to,
+                            promotion: pt,
+                          })
+                        }
+                        className="w-14 h-14 rounded-xl bg-[#F1ECE3] hover:bg-[#F2C14E] border border-[#2B2825] flex items-center justify-center cursor-pointer"
+                      >
+                        <ChessPieceSvg type={pt} color={state.turn} size={40} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Captured Strip */}
+          <div className="w-[min(86vw,60dvh)] flex items-center justify-end gap-1 min-h-[22px]">
+            {state.capturedB.map((p, i) => (
+              <ChessPieceSvg key={i} type={p.type} color={p.color} size={18} />
+            ))}
+          </div>
+        </div>
+
+        {/* Right: Stacked Turn Order */}
+        <TurnOrderSidebar
+          players={[
+            { seat: 0, avatar: seatAvatars[0], detail: `Ivory · ${state.capturedB.length} captures` },
+            {
+              seat: 1,
+              avatar: seatAvatars[1],
+              isBot: seatAvatars[1].isBot,
+              detail: `Espresso · ${state.capturedW.length} captures`,
+            },
+          ]}
+          activeSeat={activeSeat}
+          mySeat={isOnline ? onlineRole?.mySeat : undefined}
+          extraContent={
+            mode === 'bot' && !isOnline ? (
               <button
                 type="button"
                 onClick={() => setBotStrength((s) => (s === 'easy' ? 'smart' : 'easy'))}
-                className="px-2.5 py-1 rounded-lg bg-[#FFFDF8] border border-[#2B2825]/20 hover:bg-[#F1ECE3] text-xs font-semibold text-[#2B2825] cursor-pointer"
+                className="w-full px-3.5 py-2 rounded-2xl bg-[#FFFDF8] border border-[#2B2825]/25 hover:bg-[#F1ECE3] text-xs font-bold text-[#2B2825] cursor-pointer text-left"
               >
-                Bot: {botStrength === 'smart' ? 'Smart' : 'Gentle'}
+                Bot Level: {botStrength === 'smart' ? 'Smart' : 'Gentle'} (tap to switch)
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* 8x8 Cozy Sage & Cream Chessboard */}
-        <div className="relative w-[min(86vw,60dvh)] aspect-square rounded-2xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FAF7F2]">
-          <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
-            {rows.map((r) =>
-              cols.map((c) => {
-                const isDark = (r + c) % 2 === 1;
-                const piece = state.board[r][c];
-                const isSelected = selected?.r === r && selected?.c === c;
-                const isLegalTarget = legalMovesForSelected.some((m) => m.to.r === r && m.to.c === c);
-                const isLastMove =
-                  (state.lastMove?.from.r === r && state.lastMove?.from.c === c) ||
-                  (state.lastMove?.to.r === r && state.lastMove?.to.c === c);
-                const isCheckSq = checkedKing?.r === r && checkedKing?.c === c;
-
-                let bg = isDark ? '#BDD4C5' : '#FAF7F2';
-                if (isLastMove) bg = isDark ? '#D5DEAA' : '#EFEEC8';
-                if (isSelected) bg = '#F2C14E';
-                if (isCheckSq) bg = '#F28482';
-
-                return (
-                  <button
-                    key={`${r}-${c}`}
-                    type="button"
-                    onClick={() => handleSquareClick(r, c)}
-                    aria-label={`Square ${String.fromCharCode(97 + c)}${8 - r}${
-                      piece ? ` ${piece.color === 'w' ? 'white' : 'black'} ${piece.type}` : ''
-                    }`}
-                    style={{ backgroundColor: bg }}
-                    className="relative flex items-center justify-center w-full h-full focus-visible:outline-2 focus-visible:outline-[#2B2825] cursor-pointer"
-                  >
-                    {piece && (
-                      <ChessPieceSvg type={piece.type} color={piece.color} size={44} />
-                    )}
-                    {isLegalTarget && !piece && (
-                      <span className="w-3.5 h-3.5 rounded-full bg-[#2B2825]/25 pointer-events-none" />
-                    )}
-                    {isLegalTarget && piece && (
-                      <span className="absolute inset-1 rounded-full border-[3px] border-[#2B2825]/40 pointer-events-none" />
-                    )}
-                  </button>
-                );
-              }),
-            )}
-          </div>
-
-          {pendingPromo && (
-            <div className="absolute inset-0 bg-[#2B2825]/35 flex items-center justify-center p-4">
-              <div className="bg-[#FAF7F2] border-2 border-[#2B2825] rounded-2xl p-4 flex flex-col items-center gap-3 shadow-lg">
-                <span className="font-display font-bold text-sm">Promote Pawn</span>
-                <div className="flex items-center gap-2">
-                  {(['q', 'r', 'b', 'n'] as Exclude<PieceType, 'p' | 'k'>[]).map((pt) => (
-                    <button
-                      key={pt}
-                      type="button"
-                      onClick={() =>
-                        commitMove({
-                          from: pendingPromo.from,
-                          to: pendingPromo.to,
-                          promotion: pt,
-                        })
-                      }
-                      className="w-14 h-14 rounded-xl bg-[#F1ECE3] hover:bg-[#F2C14E] border border-[#2B2825] flex items-center justify-center cursor-pointer"
-                    >
-                      <ChessPieceSvg type={pt} color={state.turn} size={40} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Bottom Captured Strip */}
-        <div className="w-[min(86vw,60dvh)] flex items-center justify-end gap-1 min-h-[22px]">
-          {state.capturedB.map((p, i) => (
-            <ChessPieceSvg key={i} type={p.type} color={p.color} size={18} />
-          ))}
-        </div>
+            ) : undefined
+          }
+        />
       </div>
     </GameShell>
   );

@@ -25,9 +25,23 @@ export const FLEET_TEMPLATES: SubTemplate[] = [
   { id: 3, name: 'Minnow Pod', length: 2 },
 ];
 
-export function createEmptyShotsGrid(): Array<Array<'unknown' | 'miss' | 'hit'>> {
-  return Array.from({ length: GRID_SIZE }, () =>
-    Array.from({ length: GRID_SIZE }, () => 'unknown' as const),
+export function getFleetTemplates(gridSize: number = GRID_SIZE): SubTemplate[] {
+  if (gridSize <= 6) {
+    return [
+      { id: 0, name: 'Whale Sub', length: 3 },
+      { id: 1, name: 'Coral Cruiser', length: 3 },
+      { id: 2, name: 'Otter Scout', length: 2 },
+      { id: 3, name: 'Minnow Pod', length: 2 },
+    ];
+  }
+  return FLEET_TEMPLATES;
+}
+
+export function createEmptyShotsGrid(
+  gridSize: number = GRID_SIZE,
+): Array<Array<'unknown' | 'miss' | 'hit'>> {
+  return Array.from({ length: gridSize }, () =>
+    Array.from({ length: gridSize }, () => 'unknown' as const),
   );
 }
 
@@ -39,7 +53,9 @@ export function isFleetEliminated(ships: SubShip[]): boolean {
   return ships.length > 0 && ships.every((s) => s.hits >= s.length);
 }
 
-export function getShipCells(ship: Pick<SubShip, 'r' | 'c' | 'length' | 'orientation'>): Array<{ r: number; c: number }> {
+export function getShipCells(
+  ship: Pick<SubShip, 'r' | 'c' | 'length' | 'orientation'>,
+): Array<{ r: number; c: number }> {
   const cells: Array<{ r: number; c: number }> = [];
   for (let i = 0; i < ship.length; i++) {
     cells.push({
@@ -56,10 +72,11 @@ export function canPlaceShip(
   c: number,
   length: number,
   orientation: Orientation,
+  gridSize: number = GRID_SIZE,
 ): boolean {
   const candidate = getShipCells({ r, c, length, orientation });
   for (const cell of candidate) {
-    if (cell.r < 0 || cell.r >= GRID_SIZE || cell.c < 0 || cell.c >= GRID_SIZE) {
+    if (cell.r < 0 || cell.r >= gridSize || cell.c < 0 || cell.c >= gridSize) {
       return false;
     }
     for (const existing of ships) {
@@ -72,17 +89,21 @@ export function canPlaceShip(
   return true;
 }
 
-export function generateRandomFleet(rng: () => number = Math.random): SubShip[] {
+export function generateRandomFleet(
+  rng: () => number = Math.random,
+  gridSize: number = GRID_SIZE,
+): SubShip[] {
+  const templates = getFleetTemplates(gridSize);
   const ships: SubShip[] = [];
-  for (const tpl of FLEET_TEMPLATES) {
+  for (const tpl of templates) {
     let placed = false;
-    for (let attempt = 0; attempt < 200; attempt++) {
+    for (let attempt = 0; attempt < 250; attempt++) {
       const orientation: Orientation = rng() < 0.5 ? 'H' : 'V';
-      const maxR = orientation === 'V' ? GRID_SIZE - tpl.length : GRID_SIZE - 1;
-      const maxC = orientation === 'H' ? GRID_SIZE - tpl.length : GRID_SIZE - 1;
+      const maxR = orientation === 'V' ? gridSize - tpl.length : gridSize - 1;
+      const maxC = orientation === 'H' ? gridSize - tpl.length : gridSize - 1;
       const r = Math.floor(rng() * (maxR + 1));
       const c = Math.floor(rng() * (maxC + 1));
-      if (canPlaceShip(ships, r, c, tpl.length, orientation)) {
+      if (canPlaceShip(ships, r, c, tpl.length, orientation, gridSize)) {
         ships.push({
           id: tpl.id,
           name: tpl.name,
@@ -97,15 +118,25 @@ export function generateRandomFleet(rng: () => number = Math.random): SubShip[] 
       }
     }
     if (!placed) {
-      ships.push({
-        id: tpl.id,
-        name: tpl.name,
-        length: tpl.length,
-        r: tpl.id * 2,
-        c: 0,
-        orientation: 'H',
-        hits: 0,
-      });
+      outer: for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          for (const ori of ['H', 'V'] as const) {
+            if (canPlaceShip(ships, r, c, tpl.length, ori, gridSize)) {
+              ships.push({
+                id: tpl.id,
+                name: tpl.name,
+                length: tpl.length,
+                r,
+                c,
+                orientation: ori,
+                hits: 0,
+              });
+              placed = true;
+              break outer;
+            }
+          }
+        }
+      }
     }
   }
   return ships;
@@ -118,8 +149,9 @@ export function resolveCannonShot(
   shotsGrid: Array<Array<'unknown' | 'miss' | 'hit'>>,
   r: number,
   c: number,
+  gridSize: number = shotsGrid.length || GRID_SIZE,
 ): { kind: ShotResultKind; sunkShip?: SubShip; allSunk: boolean } {
-  if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) {
+  if (r < 0 || r >= gridSize || c < 0 || c >= gridSize) {
     return { kind: 'already', allSunk: false };
   }
   if (shotsGrid[r][c] !== 'unknown') {
@@ -148,10 +180,11 @@ export function resolveCannonShot(
 export function pickBotCannonTarget(
   shotsGrid: Array<Array<'unknown' | 'miss' | 'hit'>>,
   rng: () => number = Math.random,
+  gridSize: number = shotsGrid.length || GRID_SIZE,
 ): { r: number; c: number } {
   const candidates: Array<{ r: number; c: number }> = [];
-  for (let r = 0; r < GRID_SIZE; r++) {
-    for (let c = 0; c < GRID_SIZE; c++) {
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
       if (shotsGrid[r][c] === 'hit') {
         for (const [dr, dc] of [
           [-1, 0],
@@ -163,9 +196,9 @@ export function pickBotCannonTarget(
           const nc = c + dc;
           if (
             nr >= 0 &&
-            nr < GRID_SIZE &&
+            nr < gridSize &&
             nc >= 0 &&
-            nc < GRID_SIZE &&
+            nc < gridSize &&
             shotsGrid[nr][nc] === 'unknown'
           ) {
             candidates.push({ r: nr, c: nc });
@@ -181,8 +214,8 @@ export function pickBotCannonTarget(
 
   const parity: Array<{ r: number; c: number }> = [];
   const rest: Array<{ r: number; c: number }> = [];
-  for (let r = 0; r < GRID_SIZE; r++) {
-    for (let c = 0; c < GRID_SIZE; c++) {
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
       if (shotsGrid[r][c] === 'unknown') {
         if ((r + c) % 2 === 0) parity.push({ r, c });
         else rest.push({ r, c });

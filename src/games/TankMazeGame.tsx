@@ -4,7 +4,7 @@ import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownO
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
 import { soundEngine } from '@/src/audio/soundEngine';
-import { AvatarProfile, MatchSetupConfig, SpectatorSnapshot } from '@/src/types/pico';
+import { AvatarProfile, GameMatchConfig, MatchSetupConfig, SpectatorSnapshot } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
 
@@ -15,8 +15,10 @@ export interface PartyOnlineRole {
   memberSeats: number[];
   botSeats?: number[];
   memberAvatars?: Record<number, AvatarProfile>;
+  gameConfig?: GameMatchConfig;
   sendAction: (action: unknown) => void;
   incomingAction: { seq: number; action: unknown } | null;
+  subscribeActions?: (cb: (act: { seq: number; gameId: string; action: unknown }) => void) => () => void;
   sendSpectatorSnapshot?: (snap: Omit<SpectatorSnapshot, 'updatedAt'>) => void;
 }
 
@@ -110,10 +112,15 @@ export const TankMazeGame: React.FC<TankProps> = ({
 
   const { countLabel, isCountingDown } = useRoundCountdown(isOnline ? -1 : roundSeed);
 
+  const memberSeatsKey = (onlineRole?.memberSeats || []).join(',');
+  const botSeatsKey = (onlineRole?.botSeats || []).join(',');
+
   const seatConfig = useMemo(() => {
     if (isOnline && onlineRole) {
-      const botSet = new Set(onlineRole.botSeats || []);
-      const activeSet = new Set([...onlineRole.memberSeats, ...(onlineRole.botSeats || [])]);
+      const mSeats = memberSeatsKey ? memberSeatsKey.split(',').map(Number) : [];
+      const bSeats = botSeatsKey ? botSeatsKey.split(',').map(Number) : [];
+      const botSet = new Set(bSeats);
+      const activeSet = new Set([...mSeats, ...bSeats]);
       const maxUsed = Math.max(2, ...Array.from(activeSet).map((s) => s + 1));
       const count = Math.min(MAX_SEATS, maxUsed);
       const avatars = Array.from({ length: MAX_SEATS }, (_, seat) =>
@@ -130,7 +137,8 @@ export const TankMazeGame: React.FC<TankProps> = ({
     }
     const avatars = Array.from({ length: MAX_SEATS }, (_, seat) => getSeatAvatar(setup, seat));
     return { count, activeSet, botSet, avatars };
-  }, [isOnline, onlineRole, setup]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline, memberSeatsKey, botSeatsKey, setup]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const shellRef = useRef<ShellStatus>(shellStatus);
@@ -229,46 +237,63 @@ export const TankMazeGame: React.FC<TankProps> = ({
 
   const lastActionSeqRef = useRef<number>(-1);
 
-  // Receive online sync or remote inputs
+  const handleIncomingTankAction = useCallback(
+    (seq: number, rawAct: unknown) => {
+      if (seq <= lastActionSeqRef.current) return;
+      lastActionSeqRef.current = seq;
+      const act = rawAct as {
+        type?: string;
+        seat?: number;
+        x?: number;
+        y?: number;
+        tanks?: BlasterPlayer[];
+        bullets?: ShellBullet[];
+        round?: number;
+        winnerSeat?: number;
+        status?: ShellStatus;
+      };
+
+      if (onlineRef.current?.isHost) {
+        if (act?.type === 'tanks:input' && typeof act.seat === 'number') {
+          remoteSticksRef.current[act.seat] = {
+            x: Number(act.x) || 0,
+            y: Number(act.y) || 0,
+          };
+        } else if (act?.type === 'tanks:fire' && typeof act.seat === 'number') {
+          fireBlaster(act.seat);
+        }
+      } else if (act?.type === 'tanks:sync' && Array.isArray(act.tanks) && Array.isArray(act.bullets)) {
+        simRef.current.tanks = act.tanks;
+        simRef.current.bullets = act.bullets;
+        if (typeof act.round === 'number') {
+          simRef.current.round = act.round;
+          setRoundNum(act.round);
+        }
+        setScores(act.tanks.map((t) => t.wins));
+        if (typeof act.winnerSeat === 'number') setWinnerSeat(act.winnerSeat);
+        if (act.status && act.status !== shellRef.current) {
+          setShellStatus(act.status);
+        }
+      }
+    },
+    [fireBlaster],
+  );
+
+  // Subscribe to online action stream (never drops simultaneous client packets)
+  useEffect(() => {
+    if (!isOnline || !onlineRole?.subscribeActions) return;
+    return onlineRole.subscribeActions((item) => {
+      if (item.gameId === 'tanks') {
+        handleIncomingTankAction(item.seq, item.action);
+      }
+    });
+  }, [handleIncomingTankAction, isOnline, onlineRole?.subscribeActions]);
+
+  // Fallback for single incomingAction prop
   useEffect(() => {
     if (!isOnline || !onlineRole?.incomingAction) return;
-    if (onlineRole.incomingAction.seq === lastActionSeqRef.current) return;
-    lastActionSeqRef.current = onlineRole.incomingAction.seq;
-    const act = onlineRole.incomingAction.action as {
-      type?: string;
-      seat?: number;
-      x?: number;
-      y?: number;
-      tanks?: BlasterPlayer[];
-      bullets?: ShellBullet[];
-      round?: number;
-      winnerSeat?: number;
-      status?: ShellStatus;
-    };
-
-    if (onlineRole.isHost) {
-      if (act?.type === 'tanks:input' && typeof act.seat === 'number') {
-        remoteSticksRef.current[act.seat] = {
-          x: Number(act.x) || 0,
-          y: Number(act.y) || 0,
-        };
-      } else if (act?.type === 'tanks:fire' && typeof act.seat === 'number') {
-        fireBlaster(act.seat);
-      }
-    } else if (act?.type === 'tanks:sync' && Array.isArray(act.tanks) && Array.isArray(act.bullets)) {
-      simRef.current.tanks = act.tanks;
-      simRef.current.bullets = act.bullets;
-      if (typeof act.round === 'number') {
-        simRef.current.round = act.round;
-        setRoundNum(act.round);
-      }
-      setScores(act.tanks.map((t) => t.wins));
-      if (typeof act.winnerSeat === 'number') setWinnerSeat(act.winnerSeat);
-      if (act.status && act.status !== shellRef.current) {
-        setShellStatus(act.status);
-      }
-    }
-  }, [fireBlaster, isOnline, onlineRole?.incomingAction, onlineRole?.isHost]);
+    handleIncomingTankAction(onlineRole.incomingAction.seq, onlineRole.incomingAction.action);
+  }, [handleIncomingTankAction, isOnline, onlineRole?.incomingAction]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -348,20 +373,20 @@ export const TankMazeGame: React.FC<TankProps> = ({
         if (k.has('w')) y -= 1;
         if (k.has('s')) y += 1;
       } else if (seat === 1) {
-        if (k.has('j')) x -= 1;
-        if (k.has('l')) x += 1;
-        if (k.has('i')) y -= 1;
-        if (k.has('k')) y += 1;
-      } else if (seat === 2) {
-        if (k.has('arrowleft')) x -= 1;
-        if (k.has('arrowright')) x += 1;
-        if (k.has('arrowup')) y -= 1;
-        if (k.has('arrowdown')) y += 1;
-      } else if (seat === 3) {
         if (k.has('f')) x -= 1;
         if (k.has('h')) x += 1;
         if (k.has('t')) y -= 1;
         if (k.has('g')) y += 1;
+      } else if (seat === 2) {
+        if (k.has('j')) x -= 1;
+        if (k.has('l')) x += 1;
+        if (k.has('i')) y -= 1;
+        if (k.has('k')) y += 1;
+      } else if (seat === 3) {
+        if (k.has('arrowleft')) x -= 1;
+        if (k.has('arrowright')) x += 1;
+        if (k.has('arrowup')) y -= 1;
+        if (k.has('arrowdown')) y += 1;
       }
       const len = Math.hypot(x, y);
       return len > 1 ? { x: x / len, y: y / len } : { x, y };

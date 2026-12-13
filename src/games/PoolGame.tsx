@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
-import { TurnCornerOverlay } from '@/src/components/TurnCornerOverlay';
+import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
   createInitialPoolBalls,
@@ -502,34 +502,37 @@ export const PoolGame: React.FC<PoolProps> = ({
         { label: 'Stripes Left', value: hud.stripesLeft },
       ]}
     >
-      <TurnCornerOverlay
-        players={[
-          { seat: 0, avatar: seatAvatars[0], detail: p1Detail },
-          { seat: 1, avatar: seatAvatars[1], isBot: seatAvatars[1].isBot, detail: p2Detail },
-        ]}
-        activeSeat={hud.turn}
-      />
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full flex flex-col items-center justify-center px-3 pt-12 pb-14 gap-2">
-        <span className="px-3.5 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
-          {hud.statusText}
-        </span>
+      <div className="w-full h-full max-w-6xl mx-auto px-3 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
+        <div className="flex flex-col items-center gap-2 flex-1 min-w-0">
+          <span className="px-3.5 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
+            {hud.statusText}
+          </span>
 
-        <div className="w-[min(92vw,122dvh)] aspect-[860/480] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
-          <canvas
-            ref={canvasRef}
-            width={POOL_W}
-            height={POOL_H}
-            data-testid="pool-canvas"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            style={{ touchAction: 'none' }}
-            className="w-full h-full block cursor-crosshair"
-          />
+          <div className="w-[min(90vw,108dvh)] lg:w-full max-w-[780px] aspect-[860/480] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+            <canvas
+              ref={canvasRef}
+              width={POOL_W}
+              height={POOL_H}
+              data-testid="pool-canvas"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              style={{ touchAction: 'none' }}
+              className="w-full h-full block cursor-crosshair"
+            />
+          </div>
         </div>
+
+        <TurnOrderSidebar
+          players={[
+            { seat: 0, avatar: seatAvatars[0], detail: p1Detail },
+            { seat: 1, avatar: seatAvatars[1], isBot: seatAvatars[1].isBot, detail: p2Detail },
+          ]}
+          activeSeat={hud.turn}
+        />
       </div>
     </GameShell>
   );

@@ -5,7 +5,12 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { assignDerangementIndices, pickDistinctTopics } from './src/game/drawPhoneLogic';
-import { evaluateGuess, isValidGuessWord, pickRandomWord, LetterStatus } from './src/game/wordyLogic';
+import { evaluateGuess, isValidGuessWord, pickRandomWord } from './src/game/wordyLogic';
+import {
+  pickAvailableColorIndex,
+  pickSpyWordPair,
+  QUIP_PROMPTS,
+} from './src/game/partyGamesLogic';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,10 +81,48 @@ interface WordyOnlineInternalState {
   progress: Record<string, WordyPlayerProgress>;
 }
 
+interface SpyAgentInternalState {
+  phase: 'clue' | 'vote' | 'reveal';
+  agentWord: string;
+  spyWord: string;
+  spyId: string;
+  participantIds: string[];
+  votes: Record<string, string>;
+  outcome: 'agents_win' | 'spy_win' | null;
+  outcomeReason: string;
+}
+
+interface QuipAnswerInternal {
+  answerId: string;
+  authorId: string;
+  text: string;
+}
+
+interface QuipClashInternalState {
+  phase: 'write' | 'vote' | 'round_results' | 'final';
+  round: number;
+  totalRounds: number;
+  prompt: string;
+  usedPrompts: string[];
+  participantIds: string[];
+  submissions: Record<string, string>;
+  shuffledAnswers: QuipAnswerInternal[];
+  votes: Record<string, string>;
+  scores: Record<string, number>;
+}
+
+interface GameConfigState {
+  memoryDifficulty?: 'easy' | 'medium' | 'hard';
+  subHuntGridSize?: 6 | 8 | 10;
+  dotsGridSize?: 4 | 5;
+  teamMode?: 'ffa' | 'teams';
+}
+
 interface RoomState {
   code: string;
   hostId: string;
   gameId: string;
+  gameConfig: GameConfigState | null;
   started: boolean;
   isPrivate: boolean;
   password?: string;
@@ -91,6 +134,8 @@ interface RoomState {
   spectatorSnapshot: Record<string, unknown> | null;
   drawPhone: DrawPhoneInternalState | null;
   wordyOnline: WordyOnlineInternalState | null;
+  spyAgent: SpyAgentInternalState | null;
+  quipClash: QuipClashInternalState | null;
 }
 
 const rooms = new Map<string, RoomState>();
@@ -99,15 +144,45 @@ const ONLINE_MAX_BY_GAME: Record<string, number> = {
   chess: 2,
   carrom: 2,
   archery: 2,
+  connect4: 2,
   ludo: 4,
   sumo: 4,
   splash: 4,
   memory: 4,
+  berrydrop: 4,
+  dots: 4,
   wordy: 7,
   subhunt: 7,
   tanks: 7,
   drawphone: 7,
+  crowntag: 7,
+  tiledrop: 7,
+  spyagent: 7,
+  quipclash: 7,
+  snake: 7,
+  hotpotato: 7,
+  redlight: 7,
+  reaction: 7,
 };
+
+function sanitizeGameConfig(raw: unknown): GameConfigState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const out: GameConfigState = {};
+  if (obj.memoryDifficulty === 'easy' || obj.memoryDifficulty === 'medium' || obj.memoryDifficulty === 'hard') {
+    out.memoryDifficulty = obj.memoryDifficulty;
+  }
+  if (obj.subHuntGridSize === 6 || obj.subHuntGridSize === 8 || obj.subHuntGridSize === 10) {
+    out.subHuntGridSize = obj.subHuntGridSize;
+  }
+  if (obj.dotsGridSize === 4 || obj.dotsGridSize === 5) {
+    out.dotsGridSize = obj.dotsGridSize;
+  }
+  if (obj.teamMode === 'ffa' || obj.teamMode === 'teams') {
+    out.teamMode = obj.teamMode;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 function sanitizeAvatar(raw: unknown, fallbackName: string, seat: number): RoomAvatar {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -142,8 +217,10 @@ function serializeRoom(room: RoomState) {
     code: room.code,
     hostId: room.hostId,
     gameId: room.gameId,
+    gameConfig: room.gameConfig || undefined,
     started: room.started,
     isPrivate: room.isPrivate,
+    hasPassword: Boolean(room.password),
     members: room.members.map((m) => ({
       id: m.id,
       name: m.name,
@@ -299,6 +376,165 @@ function sendWordyOnlineStateToAll(room: RoomState) {
   }
 }
 
+function sendSpyAgentStateToAll(room: RoomState) {
+  const spy = room.spyAgent;
+  if (!spy) return;
+
+  const voteCounts: Record<string, number> = {};
+  for (const targetId of Object.values(spy.votes)) {
+    voteCounts[targetId] = (voteCounts[targetId] || 0) + 1;
+  }
+
+  const players = spy.participantIds.map((pid) => {
+    const m = room.members.find((x) => x.id === pid);
+    return {
+      memberId: pid,
+      name: m?.name || 'Agent',
+      seat: m?.seat ?? 0,
+      avatar: m?.avatar,
+      hasVoted: Boolean(spy.votes[pid]),
+      votesReceived: spy.phase === 'reveal' ? voteCounts[pid] || 0 : 0,
+    };
+  });
+
+  const revealed = spy.phase === 'reveal';
+  for (const member of room.members) {
+    if (member.ws.readyState !== WebSocket.OPEN) continue;
+    const isSpyReal = member.id === spy.spyId;
+    member.ws.send(
+      JSON.stringify({
+        type: 'spyagent:state',
+        state: {
+          phase: spy.phase,
+          myWord: isSpyReal ? spy.spyWord : spy.agentWord,
+          isSpy: revealed ? isSpyReal : null,
+          agentWord: revealed ? spy.agentWord : null,
+          spyWord: revealed ? spy.spyWord : null,
+          spyId: revealed ? spy.spyId : null,
+          votedTargetId: spy.votes[member.id] || null,
+          players,
+          outcome: spy.outcome,
+          outcomeReason: spy.outcomeReason,
+        },
+      }),
+    );
+  }
+}
+
+function pickUnusedQuipPrompt(used: string[]): string {
+  const unused = QUIP_PROMPTS.filter((p) => !used.includes(p));
+  const pool = unused.length > 0 ? unused : QUIP_PROMPTS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function beginQuipVoting(room: RoomState) {
+  const qc = room.quipClash;
+  if (!qc || qc.phase !== 'write') return;
+  const rawAnswers: QuipAnswerInternal[] = qc.participantIds
+    .filter((pid) => typeof qc.submissions[pid] === 'string' && qc.submissions[pid].trim().length > 0)
+    .map((pid, idx) => ({
+      answerId: `qa_${qc.round}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      authorId: pid,
+      text: qc.submissions[pid],
+    }));
+
+  for (let i = rawAnswers.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rawAnswers[i], rawAnswers[j]] = [rawAnswers[j], rawAnswers[i]];
+  }
+
+  qc.shuffledAnswers = rawAnswers;
+  qc.votes = {};
+  if (rawAnswers.length <= 1) {
+    qc.phase = qc.round >= qc.totalRounds ? 'final' : 'round_results';
+  } else {
+    qc.phase = 'vote';
+  }
+}
+
+function finalizeQuipVoting(qc: QuipClashInternalState) {
+  const counts: Record<string, number> = {};
+  for (const ansId of Object.values(qc.votes)) {
+    counts[ansId] = (counts[ansId] || 0) + 1;
+  }
+  let topCount = 0;
+  for (const ans of qc.shuffledAnswers) {
+    const v = counts[ans.answerId] || 0;
+    if (v > topCount) topCount = v;
+    qc.scores[ans.authorId] = (qc.scores[ans.authorId] || 0) + v * 2;
+  }
+  if (topCount > 0) {
+    for (const ans of qc.shuffledAnswers) {
+      if ((counts[ans.answerId] || 0) === topCount) {
+        qc.scores[ans.authorId] = (qc.scores[ans.authorId] || 0) + 2;
+      }
+    }
+  }
+  qc.phase = qc.round >= qc.totalRounds ? 'final' : 'round_results';
+}
+
+function sendQuipClashStateToAll(room: RoomState) {
+  const qc = room.quipClash;
+  if (!qc) return;
+
+  const revealed = qc.phase === 'round_results' || qc.phase === 'final';
+  const votersByAnswer: Record<string, string[]> = {};
+  if (revealed) {
+    for (const [voterId, ansId] of Object.entries(qc.votes)) {
+      if (!votersByAnswer[ansId]) votersByAnswer[ansId] = [];
+      votersByAnswer[ansId].push(voterId);
+    }
+  }
+
+  const answersPayload = qc.shuffledAnswers.map((ans) => {
+    const author = room.members.find((m) => m.id === ans.authorId);
+    return {
+      answerId: ans.answerId,
+      authorId: ans.authorId,
+      authorName: revealed ? author?.name || 'Player' : undefined,
+      authorSeat: revealed ? author?.seat ?? 0 : undefined,
+      authorAvatar: revealed ? author?.avatar : undefined,
+      text: ans.text,
+      voterIds: revealed ? votersByAnswer[ans.answerId] || [] : [],
+    };
+  });
+
+  const scoresPayload = qc.participantIds.map((pid) => {
+    const m = room.members.find((x) => x.id === pid);
+    return {
+      memberId: pid,
+      name: m?.name || 'Player',
+      seat: m?.seat ?? 0,
+      avatar: m?.avatar,
+      score: qc.scores[pid] || 0,
+      hasSubmitted: Boolean(qc.submissions[pid]),
+      hasVoted: Boolean(qc.votes[pid]),
+    };
+  });
+
+  for (const member of room.members) {
+    if (member.ws.readyState !== WebSocket.OPEN) continue;
+    member.ws.send(
+      JSON.stringify({
+        type: 'quipclash:state',
+        state: {
+          phase: qc.phase,
+          round: qc.round,
+          totalRounds: qc.totalRounds,
+          prompt: qc.prompt,
+          submittedCount: Object.keys(qc.submissions).length,
+          votedCount: Object.keys(qc.votes).length,
+          totalParticipants: qc.participantIds.length,
+          mySubmitted: Boolean(qc.submissions[member.id]),
+          myVotedAnswerId: qc.votes[member.id] || null,
+          answers: answersPayload,
+          scores: scoresPayload,
+        },
+      }),
+    );
+  }
+}
+
 async function startServer() {
   const app = express();
   const server = http.createServer(app);
@@ -318,6 +554,26 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size });
+  });
+
+  app.get('/api/rooms', (_req, res) => {
+    const openRooms = Array.from(rooms.values())
+      .filter((r) => !r.isPrivate && r.members.length > 0)
+      .map((r) => {
+        const host = r.members.find((m) => m.id === r.hostId) || r.members[0];
+        return {
+          code: r.code,
+          hostName: host?.name || 'Host',
+          hostAvatar: host?.avatar,
+          gameId: r.gameId,
+          memberCount: r.members.length,
+          maxPlayers: MAX_ROOM_MEMBERS,
+          started: r.started,
+          hasPassword: Boolean(r.password),
+          updatedAt: Date.now(),
+        };
+      });
+    res.json({ rooms: openRooms });
   });
 
   wss.on('connection', (ws) => {
@@ -372,6 +628,7 @@ async function startServer() {
           code,
           hostId: clientId,
           gameId,
+          gameConfig: null,
           started: false,
           isPrivate,
           password,
@@ -383,6 +640,8 @@ async function startServer() {
           spectatorSnapshot: null,
           drawPhone: null,
           wordyOnline: null,
+          spyAgent: null,
+          quipClash: null,
         };
         rooms.set(code, room);
         currentRoomCode = code;
@@ -394,13 +653,10 @@ async function startServer() {
           ws.send(JSON.stringify({ type: 'room:error', message: 'Room not found.' }));
           return;
         }
-        if (room.isPrivate) {
+        if (room.password) {
           const pass = String(msg.password || '').trim();
-          if (room.password && room.password !== pass) {
-            ws.send(JSON.stringify({ type: 'room:error', message: 'Incorrect room password for private/whitelisted room.' }));
-            return;
-          } else if (!room.password && room.started) {
-            ws.send(JSON.stringify({ type: 'room:error', message: 'Private room is locked / already started.' }));
+          if (room.password !== pass) {
+            ws.send(JSON.stringify({ type: 'room:error', message: 'Incorrect room password.' }));
             return;
           }
         }
@@ -421,6 +677,10 @@ async function startServer() {
           String(msg.name || `Player ${nextSeat + 1}`).slice(0, 16).trim() ||
           `Player ${nextSeat + 1}`;
         const avatar = sanitizeAvatar(msg.avatar, name, nextSeat);
+        const usedColors = room.members.map((m) =>
+          typeof m.avatar?.colorIndex === 'number' ? m.avatar.colorIndex : m.seat % 7,
+        );
+        avatar.colorIndex = pickAvailableColorIndex(usedColors, avatar.colorIndex, 7);
         room.members.push({
           id: clientId,
           name: avatar.name,
@@ -439,6 +699,12 @@ async function startServer() {
         }
         if (room.started && room.wordyOnline) {
           sendWordyOnlineStateToAll(room);
+        }
+        if (room.started && room.spyAgent) {
+          sendSpyAgentStateToAll(room);
+        }
+        if (room.started && room.quipClash) {
+          sendQuipClashStateToAll(room);
         }
       } else if (type === 'room:toggle_private' && currentRoomCode) {
         const room = rooms.get(currentRoomCode);
@@ -459,6 +725,16 @@ async function startServer() {
         const member = room.members.find((m) => m.id === clientId);
         if (!member) return;
         const avatar = sanitizeAvatar(msg.avatar, member.name, member.seat);
+        const usedColors = room.members
+          .filter((m) => m.id !== clientId)
+          .map((m) => (typeof m.avatar?.colorIndex === 'number' ? m.avatar.colorIndex : m.seat % 7));
+        if (usedColors.includes(avatar.colorIndex)) {
+          avatar.colorIndex = pickAvailableColorIndex(
+            usedColors,
+            typeof member.avatar?.colorIndex === 'number' ? member.avatar.colorIndex : member.seat,
+            7,
+          );
+        }
         member.avatar = avatar;
         member.name = avatar.name;
         broadcastRoom(room, { type: 'room:state', room: serializeRoom(room) });
@@ -490,6 +766,9 @@ async function startServer() {
         const room = rooms.get(currentRoomCode);
         if (!room || room.hostId !== clientId) return;
         room.gameId = String(msg.gameId || room.gameId);
+        if (msg.gameConfig !== undefined) {
+          room.gameConfig = sanitizeGameConfig(msg.gameConfig);
+        }
         room.started = false;
         room.activePlayerIds = [];
         room.botSeats = [];
@@ -498,10 +777,18 @@ async function startServer() {
         if (room.drawPhone?.timerHandle) clearTimeout(room.drawPhone.timerHandle);
         room.drawPhone = null;
         room.wordyOnline = null;
+        room.spyAgent = null;
+        room.quipClash = null;
         broadcastRoom(room, { type: 'room:state', room: serializeRoom(room) });
       } else if (type === 'room:start' && currentRoomCode) {
         const room = rooms.get(currentRoomCode);
         if (!room || room.hostId !== clientId) return;
+        if (typeof msg.gameId === 'string' && msg.gameId.trim()) {
+          room.gameId = msg.gameId.trim();
+        }
+        if (msg.gameConfig !== undefined) {
+          room.gameConfig = sanitizeGameConfig(msg.gameConfig);
+        }
 
         const maxAllowed = ONLINE_MAX_BY_GAME[room.gameId] || 4;
         const requestedIds = Array.isArray(msg.selectedPlayerIds)
@@ -532,7 +819,8 @@ async function startServer() {
 
         const fillBots = Boolean(msg.fillBots);
         const botSeats: number[] = [];
-        if (fillBots && room.gameId !== 'drawphone' && room.gameId !== 'wordy') {
+        const noBotGames = new Set(['drawphone', 'wordy', 'spyagent', 'quipclash']);
+        if (fillBots && !noBotGames.has(room.gameId)) {
           const desiredMin = maxAllowed >= 2 && activeIds.length < 2 ? 2 : Math.min(maxAllowed, 2);
           for (let s = activeIds.length; s < desiredMin; s++) {
             botSeats.push(s);
@@ -545,6 +833,8 @@ async function startServer() {
         if (room.drawPhone?.timerHandle) clearTimeout(room.drawPhone.timerHandle);
         room.drawPhone = null;
         room.wordyOnline = null;
+        room.spyAgent = null;
+        room.quipClash = null;
 
         if (room.gameId === 'drawphone') {
           const topics = pickDistinctTopics(activeIds.length);
@@ -592,6 +882,35 @@ async function startServer() {
             participantIds: activeIds,
             progress,
           };
+        } else if (room.gameId === 'spyagent') {
+          const { agentWord, spyWord } = pickSpyWordPair();
+          const spyId = activeIds[Math.floor(Math.random() * activeIds.length)];
+          room.spyAgent = {
+            phase: 'clue',
+            agentWord,
+            spyWord,
+            spyId,
+            participantIds: activeIds,
+            votes: {},
+            outcome: null,
+            outcomeReason: '',
+          };
+        } else if (room.gameId === 'quipclash') {
+          const prompt = pickUnusedQuipPrompt([]);
+          const scores: Record<string, number> = {};
+          for (const id of activeIds) scores[id] = 0;
+          room.quipClash = {
+            phase: 'write',
+            round: 1,
+            totalRounds: 3,
+            prompt,
+            usedPrompts: [prompt],
+            participantIds: activeIds,
+            submissions: {},
+            shuffledAnswers: [],
+            votes: {},
+            scores,
+          };
         }
 
         broadcastRoom(room, {
@@ -602,6 +921,8 @@ async function startServer() {
 
         if (room.drawPhone) sendDrawPhoneStateToAll(room);
         if (room.wordyOnline) sendWordyOnlineStateToAll(room);
+        if (room.spyAgent) sendSpyAgentStateToAll(room);
+        if (room.quipClash) sendQuipClashStateToAll(room);
       } else if (type === 'room:spectate_snapshot' && currentRoomCode) {
         const room = rooms.get(currentRoomCode);
         if (!room || !room.started) return;
@@ -718,6 +1039,88 @@ async function startServer() {
         if (!room || !w || room.hostId !== clientId) return;
         w.phase = 'results';
         sendWordyOnlineStateToAll(room);
+      } else if (type === 'spyagent:start_vote' && currentRoomCode) {
+        const room = rooms.get(currentRoomCode);
+        const spy = room?.spyAgent;
+        if (!room || !spy || room.hostId !== clientId || spy.phase !== 'clue') return;
+        spy.phase = 'vote';
+        spy.votes = {};
+        sendSpyAgentStateToAll(room);
+      } else if (type === 'spyagent:vote' && currentRoomCode) {
+        const room = rooms.get(currentRoomCode);
+        const spy = room?.spyAgent;
+        if (!room || !spy || spy.phase !== 'vote') return;
+        if (!spy.participantIds.includes(clientId)) return;
+        const targetId = String(msg.targetId || '');
+        if (!spy.participantIds.includes(targetId) || targetId === clientId) return;
+        spy.votes[clientId] = targetId;
+
+        if (spy.participantIds.every((pid) => Boolean(spy.votes[pid]))) {
+          const tally: Record<string, number> = {};
+          for (const tid of Object.values(spy.votes)) {
+            tally[tid] = (tally[tid] || 0) + 1;
+          }
+          const entries = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+          const topVotes = entries[0]?.[1] || 0;
+          const leaders = entries.filter((e) => e[1] === topVotes).map((e) => e[0]);
+          const caught = leaders.length === 1 && leaders[0] === spy.spyId;
+          spy.phase = 'reveal';
+          spy.outcome = caught ? 'agents_win' : 'spy_win';
+          spy.outcomeReason = caught
+            ? 'Agents unanimously pinpointed the Secret Spy!'
+            : leaders.length > 1
+              ? 'The vote ended in a tie, letting the Secret Spy slip away!'
+              : 'The group voted out an innocent agent!';
+        }
+        sendSpyAgentStateToAll(room);
+      } else if (type === 'quipclash:submit' && currentRoomCode) {
+        const room = rooms.get(currentRoomCode);
+        const qc = room?.quipClash;
+        if (!room || !qc || qc.phase !== 'write') return;
+        if (!qc.participantIds.includes(clientId)) return;
+        const text = String(msg.text || '').trim().slice(0, 90);
+        if (!text) return;
+        qc.submissions[clientId] = text;
+        if (qc.participantIds.every((pid) => Boolean(qc.submissions[pid]))) {
+          beginQuipVoting(room);
+        }
+        sendQuipClashStateToAll(room);
+      } else if (type === 'quipclash:force_vote' && currentRoomCode) {
+        const room = rooms.get(currentRoomCode);
+        const qc = room?.quipClash;
+        if (!room || !qc || room.hostId !== clientId || qc.phase !== 'write') return;
+        beginQuipVoting(room);
+        sendQuipClashStateToAll(room);
+      } else if (type === 'quipclash:vote' && currentRoomCode) {
+        const room = rooms.get(currentRoomCode);
+        const qc = room?.quipClash;
+        if (!room || !qc || qc.phase !== 'vote') return;
+        if (!qc.participantIds.includes(clientId) || qc.votes[clientId]) return;
+        const answerId = String(msg.answerId || '');
+        const targetAnswer = qc.shuffledAnswers.find((a) => a.answerId === answerId);
+        if (!targetAnswer || targetAnswer.authorId === clientId) return;
+        qc.votes[clientId] = answerId;
+
+        const eligibleVoters = qc.participantIds.filter((pid) =>
+          qc.shuffledAnswers.some((a) => a.authorId !== pid),
+        );
+        if (eligibleVoters.every((pid) => Boolean(qc.votes[pid]))) {
+          finalizeQuipVoting(qc);
+        }
+        sendQuipClashStateToAll(room);
+      } else if (type === 'quipclash:next' && currentRoomCode) {
+        const room = rooms.get(currentRoomCode);
+        const qc = room?.quipClash;
+        if (!room || !qc || room.hostId !== clientId || qc.phase !== 'round_results') return;
+        qc.round += 1;
+        const nextPrompt = pickUnusedQuipPrompt(qc.usedPrompts);
+        qc.usedPrompts.push(nextPrompt);
+        qc.prompt = nextPrompt;
+        qc.submissions = {};
+        qc.shuffledAnswers = [];
+        qc.votes = {};
+        qc.phase = 'write';
+        sendQuipClashStateToAll(room);
       } else if (type === 'room:action' && currentRoomCode) {
         const room = rooms.get(currentRoomCode);
         if (!room) return;
@@ -745,6 +1148,8 @@ async function startServer() {
         if (room.drawPhone?.timerHandle) clearTimeout(room.drawPhone.timerHandle);
         room.drawPhone = null;
         room.wordyOnline = null;
+        room.spyAgent = null;
+        room.quipClash = null;
         broadcastRoom(room, { type: 'room:state', room: serializeRoom(room) });
       }
     });

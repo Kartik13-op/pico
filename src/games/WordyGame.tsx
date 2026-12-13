@@ -537,60 +537,9 @@ export const WordyGame: React.FC<WordyProps> = ({
         </>
       )}
 
-      <div className="w-full h-full max-w-xl mx-auto px-3 pt-12 pb-2 flex flex-col items-center justify-between gap-1.5">
-        {/* Top Online Progress Strip or Local Streak Bar */}
-        {isOnline && wordyState ? (
-          <div className="w-full flex flex-col items-center gap-1.5">
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {wordyState.progress.map((p) => {
-                const t = getThemeForAvatar(p.avatar, p.seat);
-                return (
-                  <div
-                    key={p.memberId}
-                    style={{ backgroundColor: t.soft }}
-                    className="px-2 py-1 rounded-xl border border-[#2B2825]/25 flex items-center gap-1.5 text-[11px] font-bold"
-                  >
-                    <PicoBuddySvg seat={p.seat} avatar={p.avatar} size={18} happy={p.won} />
-                    <span className="truncate max-w-[68px]">{p.name}</span>
-                    <span style={{ color: t.ink }}>
-                      {p.won ? `✓${p.guessesCount}` : p.finished ? '✕' : `${p.guessesCount}/6`}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-            {toast && (
-              <div
-                role="status"
-                className="px-3.5 py-1 rounded-xl bg-[#2B2825] text-[#FAF7F2] text-xs font-semibold animate-pico-pop"
-              >
-                {toast}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="h-7 flex items-center justify-center gap-3 text-xs font-semibold text-[#6E685F] tabular-nums">
-            {toast ? (
-              <div
-                role="status"
-                className="px-3.5 py-1 rounded-xl bg-[#2B2825] text-[#FAF7F2] text-xs font-semibold animate-pico-pop"
-              >
-                {toast}
-              </div>
-            ) : (
-              <>
-                <span>Streak {stats.streak}</span>
-                <span aria-hidden="true">·</span>
-                <span>Best {stats.bestStreak}</span>
-                <span aria-hidden="true">·</span>
-                <span>Wins {stats.wins}</span>
-              </>
-            )}
-          </div>
-        )}
-
+      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-12 pb-3 flex flex-col justify-center gap-2 overflow-y-auto">
         {isOnline && onlineFinished ? (
-          <div className="bg-[#FFFDF8] border-2 border-[#2B2825] rounded-3xl p-5 text-center flex flex-col items-center gap-2 my-auto">
+          <div className="bg-[#FFFDF8] border-2 border-[#2B2825] rounded-3xl p-5 text-center flex flex-col items-center gap-2 my-auto max-w-md mx-auto">
             <p className="font-display font-bold text-xl">
               {onlineRole?.myBoard?.won
                 ? `Nice! Solved in ${onlineGuesses.length}/6!`
@@ -609,79 +558,136 @@ export const WordyGame: React.FC<WordyProps> = ({
               </button>
             )}
           </div>
-        ) : null}
-
-        <div
-          className="grid grid-rows-6 gap-2 w-full max-w-[300px] sm:max-w-[325px]"
-          aria-label="Wordy letter grid"
-        >
-          {Array.from({ length: 6 }).map((_, rowIdx) => {
-            const isSubmitted = rowIdx < activeGuesses.length;
-            const isCurrent = rowIdx === activeGuesses.length && !onlineFinished;
-            const rowWord = isSubmitted ? activeGuesses[rowIdx] : isCurrent ? current : '';
-
-            return (
+        ) : (
+          <div className="w-full grid grid-cols-1 min-[560px]:grid-cols-2 gap-4 lg:gap-7 items-center my-auto">
+            {/* Left Horizontal Part: 5x6 Letter Grid */}
+            <div className="flex flex-col items-center justify-center">
               <div
-                key={rowIdx}
-                className={`grid grid-cols-5 gap-2 ${
-                  isCurrent && shakeRow ? 'animate-pico-shake' : ''
-                }`}
+                className="grid grid-rows-6 gap-1.5 sm:gap-2 w-full max-w-[270px] sm:max-w-[325px]"
+                aria-label="Wordy letter grid"
               >
-                {Array.from({ length: 5 }).map((__, colIdx) => {
-                  const char = rowWord[colIdx] || '';
-                  const status: LetterStatus = isSubmitted
-                    ? activeEvals[rowIdx][colIdx]
-                    : char
-                      ? 'tbd'
-                      : 'empty';
+                {Array.from({ length: 6 }).map((_, rowIdx) => {
+                  const isSubmitted = rowIdx < activeGuesses.length;
+                  const isCurrent = rowIdx === activeGuesses.length && !onlineFinished;
+                  const rowWord = isSubmitted ? activeGuesses[rowIdx] : isCurrent ? current : '';
 
                   return (
                     <div
-                      key={colIdx}
-                      className={`aspect-square rounded-2xl border-2 flex items-center justify-center font-display font-bold text-2xl sm:text-[26px] transition-colors duration-200 ${tileStyle(
-                        status,
-                      )}`}
+                      key={rowIdx}
+                      className={`grid grid-cols-5 gap-1.5 sm:gap-2 ${
+                        isCurrent && shakeRow ? 'animate-pico-shake' : ''
+                      }`}
                     >
-                      {char}
+                      {Array.from({ length: 5 }).map((__, colIdx) => {
+                        const char = rowWord[colIdx] || '';
+                        const status: LetterStatus = isSubmitted
+                          ? activeEvals[rowIdx][colIdx]
+                          : char
+                            ? 'tbd'
+                            : 'empty';
+
+                        return (
+                          <div
+                            key={colIdx}
+                            className={`aspect-square rounded-2xl border-2 flex items-center justify-center font-display font-bold text-xl sm:text-2xl transition-colors duration-200 ${tileStyle(
+                              status,
+                            )}`}
+                          >
+                            {char}
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })}
               </div>
-            );
-          })}
-        </div>
-
-        <div className="w-full flex flex-col gap-1.5 pb-8 sm:pb-3" aria-label="Wordy keyboard">
-          {KEY_ROWS.map((row, rIdx) => (
-            <div key={rIdx} className="flex justify-center gap-1 sm:gap-1.5">
-              {row.map((key) => {
-                const isWide = key === 'ENTER' || key === 'BACK';
-                const status = activeKeys[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => handleKeyInput(key)}
-                    aria-label={key === 'BACK' ? 'Backspace' : key === 'ENTER' ? 'Submit guess' : key}
-                    className={`${
-                      isWide ? 'px-2.5 sm:px-3.5 text-xs' : 'flex-1 max-w-[42px] text-sm sm:text-base'
-                    } h-11 sm:h-[48px] rounded-xl border font-display font-bold flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${keyStyle(
-                      status,
-                    )}`}
-                  >
-                    {key === 'BACK' ? (
-                      <Delete className="w-4 h-4" />
-                    ) : key === 'ENTER' ? (
-                      <CornerDownLeft className="w-4 h-4" />
-                    ) : (
-                      key
-                    )}
-                  </button>
-                );
-              })}
             </div>
-          ))}
-        </div>
+
+            {/* Right Horizontal Part: Stats / Online Progress + Virtual Keyboard */}
+            <div className="w-full flex flex-col items-center justify-center gap-3">
+              {isOnline && wordyState ? (
+                <div className="w-full flex flex-col items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {wordyState.progress.map((p) => {
+                      const t = getThemeForAvatar(p.avatar, p.seat);
+                      return (
+                        <div
+                          key={p.memberId}
+                          style={{ backgroundColor: t.soft }}
+                          className="px-2 py-1 rounded-xl border border-[#2B2825]/25 flex items-center gap-1.5 text-[11px] font-bold"
+                        >
+                          <PicoBuddySvg seat={p.seat} avatar={p.avatar} size={18} happy={p.won} />
+                          <span className="truncate max-w-[68px]">{p.name}</span>
+                          <span style={{ color: t.ink }}>
+                            {p.won ? `✓${p.guessesCount}` : p.finished ? '✕' : `${p.guessesCount}/6`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="px-4 py-2 rounded-2xl bg-[#FFFDF8]/85 border border-[#2B2825]/15 flex items-center justify-center gap-3 text-xs font-bold text-[#6E685F] tabular-nums">
+                  <span>Streak {stats.streak}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Best {stats.bestStreak}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Wins {stats.wins}</span>
+                </div>
+              )}
+
+              <div className="h-7 flex items-center justify-center">
+                {toast ? (
+                  <div
+                    role="status"
+                    className="px-3.5 py-1 rounded-xl bg-[#2B2825] text-[#FAF7F2] text-xs font-semibold animate-pico-pop"
+                  >
+                    {toast}
+                  </div>
+                ) : (
+                  <span className="text-xs font-medium text-[#6E685F]">
+                    Type or tap letters to guess the 5-letter word
+                  </span>
+                )}
+              </div>
+
+              <div
+                className="w-full max-w-[440px] bg-[#FFFDF8]/80 border-2 border-[#2B2825]/15 rounded-3xl p-2.5 sm:p-3.5 flex flex-col gap-1.5 shadow-sm"
+                aria-label="Wordy keyboard"
+              >
+                {KEY_ROWS.map((row, rIdx) => (
+                  <div key={rIdx} className="flex justify-center gap-1">
+                    {row.map((key) => {
+                      const isWide = key === 'ENTER' || key === 'BACK';
+                      const status = activeKeys[key];
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => handleKeyInput(key)}
+                          aria-label={key === 'BACK' ? 'Backspace' : key === 'ENTER' ? 'Submit guess' : key}
+                          className={`${
+                            isWide ? 'px-2 sm:px-3 text-[11px]' : 'flex-1 text-xs sm:text-sm'
+                          } h-11 sm:h-12 rounded-xl border font-display font-bold flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${keyStyle(
+                            status,
+                          )}`}
+                        >
+                          {key === 'BACK' ? (
+                            <Delete className="w-4 h-4" />
+                          ) : key === 'ENTER' ? (
+                            <CornerDownLeft className="w-4 h-4" />
+                          ) : (
+                            key
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </GameShell>
   );

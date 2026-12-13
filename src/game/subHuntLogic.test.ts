@@ -61,3 +61,16 @@ test('resolveCannonShot detects hit, sink, and allSunk victory', () => {
   assert.equal(countAfloatShips(ships), 0);
   assert.equal(isFleetEliminated(ships), true);
 });
+
+test('configurable gridSize 6 and 10 stay strictly in bounds and place 4 subs', () => {
+  for (const size of [6, 10]) {
+    const fleet = generateRandomFleet(Math.random, size);
+    assert.equal(fleet.length, 4);
+    for (const s of fleet) {
+      for (const cell of getShipCells(s)) {
+        assert.ok(cell.r >= 0 && cell.r < size);
+        assert.ok(cell.c >= 0 && cell.c < size);
+      }
+    }
+  }
+});

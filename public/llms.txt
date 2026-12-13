@@ -1,0 +1,37 @@
+# Pico — Cozy Couch & Online Party Games
+
+> Pico is a free browser-based collection of 14 cozy 2D party, board, word, and drawing games designed for solo play, 1–4 player local couch splitscreen (touch or keyboard), and up to 7-player online rooms.
+
+## Core Features
+
+- **Zero-Friction Play**: Launch local couch games directly with customizable avatars (`Coral`, `Sky`, `Butter`, `Mint`, or custom shapes & colors) or play solo against smart bots.
+- **Online Multiplayer Rooms**: Powered by WebSockets and Cloudflare Workers + Durable Objects (`https://pico.hikartik.workers.dev/`), supporting up to 7 players per room, spectator viewing, and live room text chat.
+- **Whitelisted vs. Private Rooms**:
+  - **Whitelisted (Open & Discoverable)**: Listed in **Discover Open Rooms** so players worldwide can browse and join public lobbies.
+  - **Private (Code Only)**: Unlisted from open room discovery and accessible strictly via 4-character room code (plus optional password).
+- **Accessible Controls**:
+  - Touch / Pointer controls (adaptive corner joysticks and tap-friendly turn-based boards).
+  - Keyboard couch keybinds: P1 (`WASD + Q`), P2 (`TFGH + R`), P3 (`IJKL + U`), P4 (`Arrow Keys + Right Ctrl`).
+
+## Game Catalog (14 Games)
+
+1. **Draw & Tell** (2–7 Players, Online Only): Write secret prompts, illustrate a random friend's prompt within 4 minutes, and enjoy a synchronized group reveal.
+2. **Wordy** (Solo or 2–7 Players Online): Guess the 5-letter word in six tries; online hosts can pick a custom word or deal a blind random word.
+3. **Blaster Maze** (1–4 Co-op, up to 7 Players Online): Dash with avatar blasters and bounce shots around maze corridors.
+4. **Sub Hunt** (1–4 Co-op, up to 7 Players Online): Place submarines in private waters and fire turn-based cannons at any rival ocean.
+5. **Sumo Bump** (1–4 Players, Local & Online): Physics arena bumper game with shrinking rings and dash actions.
+6. **Color Splash** (1–4 Players, Local & Online): Roll and paint tiles across a shared canvas before time expires.
+7. **Emoji Memory** (1–4 Players, Local & Online): Turn-based card flipping with animated score collection.
+8. **Ludo** (1–4 Players, Local & Online): Classic 4-token race with 3D-styled animated dice rolling.
+9. **Carrom** (1–2 Players, Local & Online): Flick-and-pocket wooden striker physics board game.
+10. **Chess** (1–2 Players, Local & Online): Full legal rules (castling, en passant, promotion, checkmate) with bot support.
+11. **Archery Duel** (1–2 Players, Local & Online): Wind-adjusted bow drawing and target shooting.
+12. **Air Hockey** (1v1 or 2v2 Local): Fast-paced puck defense on touch or keyboard.
+13. **Cozy Pool** (1–2 Players Local): Bank shots and solids/stripes billiards simulation.
+14. **Flappy Duel** (1–2 Players Local): Split-gravity vertical duel sharing obstacle cutouts.
+
+## Documentation & Legal
+
+- [Terms of Use (TOC)](https://pico.hikartik.workers.dev/?legal=toc): Community rules, acceptable conduct in chat and drawing rooms, and service terms.
+- [End User License Agreement (EULA)](https://pico.hikartik.workers.dev/?legal=eula): License terms for using the Pico web application and custom game assets.
+- [Privacy & Fair Play](https://pico.hikartik.workers.dev/?legal=privacy): Browser-local avatar preferences, ephemeral room storage, and zero account tracking.

@@ -188,25 +188,25 @@ export const AirHockeyGame: React.FC<AirHockeyProps> = ({
         if (k.has('d')) dx += 1;
         if (k.has('w')) dy -= 1;
         if (k.has('s')) dy += 1;
-        dash = k.has('ShiftLeft') || k.has(' ');
+        dash = k.has('q') || k.has('ShiftLeft') || k.has(' ');
       } else if (seat === 1) {
-        if (k.has('j')) dx -= 1;
-        if (k.has('l')) dx += 1;
-        if (k.has('i')) dy -= 1;
-        if (k.has('k')) dy += 1;
-        dash = k.has('ShiftRight');
-      } else if (seat === 2) {
-        if (k.has('ArrowLeft')) dx -= 1;
-        if (k.has('ArrowRight')) dx += 1;
-        if (k.has('ArrowUp')) dy -= 1;
-        if (k.has('ArrowDown')) dy += 1;
-        dash = k.has('Enter');
-      } else if (seat === 3) {
         if (k.has('f')) dx -= 1;
         if (k.has('h')) dx += 1;
         if (k.has('t')) dy -= 1;
         if (k.has('g')) dy += 1;
-        dash = k.has('r');
+        dash = k.has('r') || k.has('ShiftRight');
+      } else if (seat === 2) {
+        if (k.has('j')) dx -= 1;
+        if (k.has('l')) dx += 1;
+        if (k.has('i')) dy -= 1;
+        if (k.has('k')) dy += 1;
+        dash = k.has('u') || k.has('Enter');
+      } else if (seat === 3) {
+        if (k.has('ArrowLeft')) dx -= 1;
+        if (k.has('ArrowRight')) dx += 1;
+        if (k.has('ArrowUp')) dy -= 1;
+        if (k.has('ArrowDown')) dy += 1;
+        dash = k.has('ControlRight');
       }
       const len = Math.hypot(dx, dy);
       if (len > 1) {

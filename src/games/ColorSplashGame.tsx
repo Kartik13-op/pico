@@ -55,10 +55,15 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
   const [roundSeed, setRoundSeed] = useState(0);
   const { countLabel, isCountingDown } = useRoundCountdown(isOnline ? -1 : roundSeed);
 
+  const memberSeatsKey = (onlineRole?.memberSeats || []).join(',');
+  const botSeatsKey = (onlineRole?.botSeats || []).join(',');
+
   const seatConfig = useMemo(() => {
     if (isOnline && onlineRole) {
-      const botSet = new Set(onlineRole.botSeats || []);
-      const allSeats = Array.from(new Set([...onlineRole.memberSeats, ...(onlineRole.botSeats || [])]));
+      const mSeats = memberSeatsKey ? memberSeatsKey.split(',').map(Number) : [];
+      const bSeats = botSeatsKey ? botSeatsKey.split(',').map(Number) : [];
+      const botSet = new Set(bSeats);
+      const allSeats = Array.from(new Set([...mSeats, ...bSeats])).sort((a, b) => a - b);
       const totalActive = Math.min(4, Math.max(2, allSeats.length));
       const avatars = [0, 1, 2, 3].map(
         (seat) => onlineRole.memberAvatars?.[seat] || getSeatAvatar(setup, seat),
@@ -73,7 +78,8 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
     }
     const avatars = [0, 1, 2, 3].map((seat) => getSeatAvatar(setup, seat));
     return { totalActive, botSet, avatars };
-  }, [isOnline, onlineRole, setup]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline, memberSeatsKey, botSeatsKey, setup]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const shellRef = useRef<ShellStatus>(shellStatus);
@@ -158,11 +164,10 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
 
   const lastActionSeqRef = useRef<number>(-1);
 
-  useEffect(() => {
-    if (!isOnline || !onlineRole?.incomingAction) return;
-    if (onlineRole.incomingAction.seq === lastActionSeqRef.current) return;
-    lastActionSeqRef.current = onlineRole.incomingAction.seq;
-    const act = onlineRole.incomingAction.action as {
+  const handleIncomingSplashAction = useCallback((seq: number, rawAct: unknown) => {
+    if (seq <= lastActionSeqRef.current) return;
+    lastActionSeqRef.current = seq;
+    const act = rawAct as {
       type?: string;
       seat?: number;
       x?: number;
@@ -175,7 +180,7 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
       status?: ShellStatus;
     };
 
-    if (onlineRole.isHost) {
+    if (onlineRef.current?.isHost) {
       if (act?.type === 'splash:input' && typeof act.seat === 'number' && act.seat < 4) {
         remoteSticksRef.current[act.seat] = { x: Number(act.x) || 0, y: Number(act.y) || 0 };
       }
@@ -187,10 +192,27 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
       if (Array.isArray(act.counts)) setCounts(act.counts);
       if (act.status && act.status !== shellRef.current) setShellStatus(act.status);
     }
-  }, [isOnline, onlineRole?.incomingAction, onlineRole?.isHost]);
+  }, []);
 
   useEffect(() => {
-    const down = (e: KeyboardEvent) => keysRef.current.add(e.key.toLowerCase());
+    if (!isOnline || !onlineRole?.subscribeActions) return;
+    return onlineRole.subscribeActions((item) => {
+      if (item.gameId === 'splash') {
+        handleIncomingSplashAction(item.seq, item.action);
+      }
+    });
+  }, [handleIncomingSplashAction, isOnline, onlineRole?.subscribeActions]);
+
+  useEffect(() => {
+    if (!isOnline || !onlineRole?.incomingAction) return;
+    handleIncomingSplashAction(onlineRole.incomingAction.seq, onlineRole.incomingAction.action);
+  }, [handleIncomingSplashAction, isOnline, onlineRole?.incomingAction]);
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (document.activeElement?.tagName === 'INPUT') return;
+      keysRef.current.add(e.key.toLowerCase());
+    };
     const up = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
     const clr = () => keysRef.current.clear();
     window.addEventListener('keydown', down);
@@ -227,20 +249,20 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
         if (k.has('w')) y -= 1;
         if (k.has('s')) y += 1;
       } else if (seat === 1) {
-        if (k.has('j')) x -= 1;
-        if (k.has('l')) x += 1;
-        if (k.has('i')) y -= 1;
-        if (k.has('k')) y += 1;
-      } else if (seat === 2) {
-        if (k.has('arrowleft')) x -= 1;
-        if (k.has('arrowright')) x += 1;
-        if (k.has('arrowup')) y -= 1;
-        if (k.has('arrowdown')) y += 1;
-      } else if (seat === 3) {
         if (k.has('f')) x -= 1;
         if (k.has('h')) x += 1;
         if (k.has('t')) y -= 1;
         if (k.has('g')) y += 1;
+      } else if (seat === 2) {
+        if (k.has('j')) x -= 1;
+        if (k.has('l')) x += 1;
+        if (k.has('i')) y -= 1;
+        if (k.has('k')) y += 1;
+      } else if (seat === 3) {
+        if (k.has('arrowleft')) x -= 1;
+        if (k.has('arrowright')) x += 1;
+        if (k.has('arrowup')) y -= 1;
+        if (k.has('arrowdown')) y += 1;
       }
       const len = Math.hypot(x, y);
       return len > 1 ? { x: x / len, y: y / len } : { x, y };

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
-import { TurnCornerOverlay } from '@/src/components/TurnCornerOverlay';
+import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
   BOARD_SIZE,
@@ -578,52 +578,56 @@ export const CarromGame: React.FC<CarromProps> = ({
         { label: `${seatAvatars[1].name} (Black)`, value: hud.blackScore },
       ]}
     >
-      <TurnCornerOverlay
-        players={[
-          { seat: 0, avatar: seatAvatars[0], detail: `White: ${hud.whiteScore}` },
-          { seat: 1, avatar: seatAvatars[1], isBot: seatAvatars[1].isBot, detail: `Black: ${hud.blackScore}` },
-        ]}
-        activeSeat={hud.turn}
-      />
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full max-w-3xl mx-auto px-3 pt-12 pb-14 flex flex-col items-center justify-center gap-2">
-        <span className="px-3 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
-          {hud.statusText}
-        </span>
-
-        {/* 60FPS Canvas Carrom Board with Avatar Striker */}
-        <div className="w-[min(86vw,60dvh)] aspect-square rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
-          <canvas
-            ref={canvasRef}
-            width={BOARD_SIZE}
-            height={BOARD_SIZE}
-            data-testid="carrom-canvas"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            style={{ touchAction: 'none' }}
-            className="w-full h-full block cursor-crosshair"
-          />
-        </div>
-
-        {/* Tactile Baseline Striker Position Slider */}
-        <div className="w-[min(86vw,60dvh)] bg-[#FFFDF8] border border-[#2B2825]/20 rounded-2xl px-4 py-2 flex items-center gap-3 shadow-xs">
-          <span className="text-xs font-semibold text-[#6E685F] whitespace-nowrap">
-            Slide Striker
+      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
+        <div className="flex flex-col items-center gap-2 shrink-0">
+          <span className="px-3 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
+            {hud.statusText}
           </span>
-          <input
-            type="range"
-            min={115 + STRIKER_RADIUS - RIM_WIDTH / 2}
-            max={BOARD_SIZE - 115 - STRIKER_RADIUS + RIM_WIDTH / 2}
-            value={sliderX}
-            disabled={!canHumanInteract}
-            onChange={(e) => handleSliderChange(Number(e.target.value))}
-            aria-label="Striker horizontal position"
-            className="flex-1 accent-[#2B2825] h-3 cursor-pointer"
-          />
+
+          {/* 60FPS Canvas Carrom Board with Avatar Striker */}
+          <div className="w-[min(86vw,58dvh)] lg:w-[min(52vw,68dvh)] aspect-square rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+            <canvas
+              ref={canvasRef}
+              width={BOARD_SIZE}
+              height={BOARD_SIZE}
+              data-testid="carrom-canvas"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              style={{ touchAction: 'none' }}
+              className="w-full h-full block cursor-crosshair"
+            />
+          </div>
+
+          {/* Tactile Baseline Striker Position Slider */}
+          <div className="w-[min(86vw,58dvh)] lg:w-[min(52vw,68dvh)] bg-[#FFFDF8] border border-[#2B2825]/20 rounded-2xl px-4 py-2 flex items-center gap-3 shadow-xs">
+            <span className="text-xs font-semibold text-[#6E685F] whitespace-nowrap">
+              Slide Striker
+            </span>
+            <input
+              type="range"
+              min={115 + STRIKER_RADIUS - RIM_WIDTH / 2}
+              max={BOARD_SIZE - 115 - STRIKER_RADIUS + RIM_WIDTH / 2}
+              value={sliderX}
+              disabled={!canHumanInteract}
+              onChange={(e) => handleSliderChange(Number(e.target.value))}
+              aria-label="Striker horizontal position"
+              className="flex-1 accent-[#2B2825] h-3 cursor-pointer"
+            />
+          </div>
         </div>
+
+        <TurnOrderSidebar
+          players={[
+            { seat: 0, avatar: seatAvatars[0], detail: `White: ${hud.whiteScore} pts` },
+            { seat: 1, avatar: seatAvatars[1], isBot: seatAvatars[1].isBot, detail: `Black: ${hud.blackScore} pts` },
+          ]}
+          activeSeat={hud.turn}
+          mySeat={isOnline ? onlineRole?.mySeat : undefined}
+        />
       </div>
     </GameShell>
   );

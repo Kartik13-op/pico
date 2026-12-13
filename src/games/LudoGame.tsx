@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
-import { TurnCornerOverlay } from '@/src/components/TurnCornerOverlay';
+import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
 import { LudoDiceSvg } from '@/src/components/svg/LudoDiceSvg';
-import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
   createInitialLudoState,
@@ -90,7 +89,7 @@ export const LudoGame: React.FC<LudoProps> = ({
 }) => {
   const isOnline = Boolean(onlineRole?.enabled);
 
-  const [configs, setConfigs] = useState<LudoPlayerConfig[]>(() => {
+  const [configs] = useState<LudoPlayerConfig[]>(() => {
     if (onlineRole?.enabled) {
       return [0, 1, 2, 3].map((seat) => ({
         seat,
@@ -235,20 +234,6 @@ export const LudoGame: React.FC<LudoProps> = ({
     !state.players.find((p) => p.seat === state.turnSeat)?.isBot &&
     (!isOnline || onlineRole?.mySeat === state.turnSeat);
 
-  const toggleSeatType = (seat: number) => {
-    if (isOnline) return;
-    const next = configs.map((c) => {
-      if (c.seat !== seat) return c;
-      if (!c.active) return { ...c, active: true, isBot: false };
-      if (!c.isBot) return { ...c, isBot: true };
-      const activeCount = configs.filter((x) => x.active).length;
-      if (activeCount <= 2) return { ...c, isBot: false };
-      return { ...c, active: false };
-    });
-    setConfigs(next);
-    resetGame(next);
-  };
-
   const tokenRenderCoords = useMemo(() => {
     const groups = new Map<string, number[]>();
     state.tokens.forEach((t, idx) => {
@@ -328,10 +313,9 @@ export const LudoGame: React.FC<LudoProps> = ({
           value: `${state.tokens.filter((t) => t.seat === p.seat && t.progress === 56).length}/4 Home`,
         }))}
     >
-      <TurnCornerOverlay players={cornerPlayers} activeSeat={state.turnSeat} />
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full max-w-5xl mx-auto px-4 sm:px-14 pt-12 pb-14 sm:pb-4 flex flex-col lg:flex-row items-center justify-center gap-3 lg:gap-6">
+      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-y-auto">
         {/* Authentic 15x15 SVG Ludo Board */}
         <div className="w-[min(84vw,58dvh)] lg:w-[min(54vw,80dvh)] aspect-square rounded-3xl border-[3px] border-[#2B2825] bg-[#FFFDF8] p-1.5 shadow-md shrink-0">
           <svg viewBox="0 0 600 600" className="w-full h-full rounded-2xl overflow-hidden">
@@ -511,92 +495,44 @@ export const LudoGame: React.FC<LudoProps> = ({
           </svg>
         </div>
 
-        {/* 3D Dice Tray & Lobby Seat Switcher */}
-        <div className="w-full max-w-[440px] lg:w-72 flex flex-col gap-3">
-          <div className="rounded-3xl border-2 border-[#2B2825] bg-[#FFFDF8] p-4 flex items-center justify-between gap-4 shadow-sm">
-            <div className="flex items-center gap-3 min-w-0">
-              <PicoBuddySvg
-                seat={state.turnSeat}
-                avatar={activeAvatar}
-                isBot={activeAvatar.isBot}
-                size={48}
-                happy={state.dice === 6}
-              />
+        {/* Right: Enlarged Active Player + Dice Tray + Stacked Turn List */}
+        <TurnOrderSidebar
+          players={cornerPlayers}
+          activeSeat={state.turnSeat}
+          mySeat={isOnline ? onlineRole?.mySeat : undefined}
+          turnLabel={state.phase === 'roll' ? 'Tap Die to Roll' : state.phase === 'move' ? 'Pick a Token' : undefined}
+          extraContent={
+            <div className="rounded-2xl border-2 border-[#2B2825] bg-[#FFFDF8] px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
               <div className="min-w-0">
-                <div
-                  className="font-display font-bold text-lg leading-tight truncate"
-                  style={{ color: activePlayerTheme.ink }}
-                >
-                  {activeAvatar.name} Turn
+                <div className="font-display font-bold text-sm text-[#2B2825]">
+                  {state.phase === 'roll' ? 'Roll Die' : `Rolled ${state.dice}`}
                 </div>
-                <div className="text-xs font-medium text-[#6E685F] mt-0.5 truncate">
+                <div className="text-[11px] font-medium text-[#6E685F] truncate">
                   {state.lastEvent}
                 </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => handleRoll()}
-              disabled={isCountingDown || !currentIsHuman || state.phase !== 'roll'}
-              aria-label="Roll Ludo die"
-              className={`rounded-2xl p-2 transition-transform shrink-0 ${
-                !isCountingDown && currentIsHuman && state.phase === 'roll'
-                  ? 'hover:scale-105 active:scale-95 cursor-pointer'
-                  : 'opacity-70 cursor-default'
-              }`}
-            >
-              <LudoDiceSvg
-                value={state.dice}
-                accentColor={activePlayerTheme.solid}
-                rolling={rollingAnim}
-                size={54}
-              />
-            </button>
-          </div>
-
-          <div className="bg-[#FFFDF8]/90 border border-[#2B2825]/20 rounded-2xl p-3 flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#6E685F] px-1">
-              <span>Players</span>
-              {!isOnline && <span>Tap seat to cycle</span>}
+              <button
+                type="button"
+                onClick={() => handleRoll()}
+                disabled={isCountingDown || !currentIsHuman || state.phase !== 'roll'}
+                aria-label="Roll Ludo die"
+                className={`rounded-2xl p-1.5 transition-transform shrink-0 ${
+                  !isCountingDown && currentIsHuman && state.phase === 'roll'
+                    ? 'hover:scale-105 active:scale-95 cursor-pointer'
+                    : 'opacity-70 cursor-default'
+                }`}
+              >
+                <LudoDiceSvg
+                  value={state.dice}
+                  accentColor={activePlayerTheme.solid}
+                  rolling={rollingAnim}
+                  size={52}
+                />
+              </button>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
-              {configs.map((cfg) => {
-                const av = seatAvatars[cfg.seat];
-                const theme = getThemeForAvatar(av, cfg.seat);
-                const homeCount = state.tokens.filter(
-                  (t) => t.seat === cfg.seat && t.progress === 56,
-                ).length;
-                return (
-                  <button
-                    key={cfg.seat}
-                    type="button"
-                    disabled={isOnline}
-                    onClick={() => toggleSeatType(cfg.seat)}
-                    className={`flex items-center justify-between px-3 py-1.5 rounded-xl border text-left transition cursor-pointer ${
-                      cfg.active
-                        ? 'bg-[#FAF7F2] border-[#2B2825]/20'
-                        : 'bg-[#F1ECE3]/55 border-transparent opacity-55'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <PicoBuddySvg
-                        seat={cfg.seat}
-                        avatar={av}
-                        isBot={cfg.isBot}
-                        size={24}
-                      />
-                      <span className="text-xs font-bold truncate">{av.name}</span>
-                    </div>
-                    <span className="text-xs font-medium text-[#6E685F] tabular-nums shrink-0">
-                      {!cfg.active ? 'Off' : cfg.isBot ? `Bot · ${homeCount}/4` : `${homeCount}/4`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+          }
+        />
       </div>
     </GameShell>
   );

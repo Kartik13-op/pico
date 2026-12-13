@@ -1,15 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
-import { TurnCornerOverlay, getCornerTargetPercent } from '@/src/components/TurnCornerOverlay';
+import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
 import { soundEngine } from '@/src/audio/soundEngine';
-import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
+import {
+  AvatarProfile,
+  GameMatchConfig,
+  MatchSetupConfig,
+  MemoryDifficulty,
+  SpectatorSnapshot,
+} from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
-import { PartyOnlineRole } from '@/src/games/TankMazeGame';
+
+export interface EmojiMemoryOnlineRole {
+  enabled: boolean;
+  isHost: boolean;
+  mySeat: number;
+  memberSeats: number[];
+  botSeats?: number[];
+  memberAvatars?: Record<number, AvatarProfile>;
+  gameConfig?: GameMatchConfig;
+  sendAction: (action: unknown) => void;
+  incomingAction: { seq: number; action: unknown } | null;
+  subscribeActions?: (cb: (act: { seq: number; gameId: string; action: unknown }) => void) => () => void;
+  sendSpectatorSnapshot?: (snap: Omit<SpectatorSnapshot, 'updatedAt'>) => void;
+}
 
 interface EmojiMemoryProps {
   setup: MatchSetupConfig;
-  onlineRole?: PartyOnlineRole;
+  onlineRole?: EmojiMemoryOnlineRole;
   onExit: () => void;
   musicOn: boolean;
   sfxOn: boolean;
@@ -35,6 +54,18 @@ interface FlyingEmoji {
 
 const DECK_EMOJIS = ['🍎', '🌟', '🐳', '🌸', '🚀', '💎', '🍓', '🦉', '🌙', '🎈', '🍀', '🎵'];
 
+function difficultyToPairCount(diff?: MemoryDifficulty): 6 | 8 | 12 {
+  if (diff === 'easy') return 6;
+  if (diff === 'hard') return 12;
+  return 8;
+}
+
+function pairCountToDifficulty(pairs: 6 | 8 | 12): MemoryDifficulty {
+  if (pairs === 6) return 'easy';
+  if (pairs === 12) return 'hard';
+  return 'medium';
+}
+
 function buildDeck(pairCount: number): CardItem[] {
   const chosen = DECK_EMOJIS.slice(0, pairCount);
   const pool = [...chosen, ...chosen];
@@ -59,11 +90,24 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
   onToggleSfx,
 }) => {
   const isOnline = Boolean(onlineRole?.enabled);
+  const onlineMySeat = onlineRole?.mySeat ?? 0;
+  const onlineIsHost = Boolean(onlineRole?.isHost);
+  const memberSeatsKey = onlineRole?.memberSeats?.join(',') || '';
+  const botSeatsKey = onlineRole?.botSeats?.join(',') || '';
+  const onlineSend = onlineRole?.sendAction;
+  const onlineSub = onlineRole?.subscribeActions;
+  const onlineSendSnap = onlineRole?.sendSpectatorSnapshot;
+
+  const initialDifficulty: MemoryDifficulty =
+    onlineRole?.gameConfig?.memoryDifficulty || setup.gameConfig?.memoryDifficulty || 'medium';
+  const initialPairs = difficultyToPairCount(initialDifficulty);
 
   const seats = useMemo(() => {
     if (isOnline && onlineRole) {
-      const botSet = new Set(onlineRole.botSeats || []);
-      const allSeats = Array.from(new Set([...onlineRole.memberSeats, ...(onlineRole.botSeats || [])]))
+      const mSeats = memberSeatsKey ? memberSeatsKey.split(',').map(Number) : [0];
+      const bSeats = botSeatsKey ? botSeatsKey.split(',').map(Number) : [];
+      const botSet = new Set(bSeats);
+      const allSeats = Array.from(new Set([...mSeats, ...bSeats]))
         .sort((a, b) => a - b)
         .slice(0, 4);
       return allSeats.map((seat) => ({
@@ -79,10 +123,11 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
       const avatar: AvatarProfile = getSeatAvatar(setup, seat);
       return { seat, isBot, avatar };
     });
-  }, [isOnline, onlineRole, setup]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [botSeatsKey, isOnline, memberSeatsKey, setup]);
 
-  const [pairCount, setPairCount] = useState<8 | 12>(8);
-  const [cards, setCards] = useState<CardItem[]>(() => buildDeck(8));
+  const [pairCount, setPairCount] = useState<6 | 8 | 12>(initialPairs);
+  const [cards, setCards] = useState<CardItem[]>(() => buildDeck(initialPairs));
   const [flipped, setFlipped] = useState<number[]>([]);
   const [scores, setScores] = useState<number[]>([0, 0, 0, 0]);
   const [turnIdx, setTurnIdx] = useState<number>(0);
@@ -99,26 +144,35 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
   const flySeqRef = useRef(0);
   const onlineInitSentRef = useRef(false);
   const lastActionSeqRef = useRef<number>(-1);
-  const onlineSendSnap = onlineRole?.sendSpectatorSnapshot;
-  const onlineIsHost = Boolean(onlineRole?.isHost);
 
-  // Host broadcasts initial deck in Online mode so all clients have matching card positions
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const flippedRef = useRef(flipped);
+  flippedRef.current = flipped;
+  const turnIdxRef = useRef(turnIdx);
+  turnIdxRef.current = turnIdx;
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+  const shellRef = useRef(shellStatus);
+  shellRef.current = shellStatus;
+
+  // Host broadcasts initial deck in Online mode so all clients match card positions & difficulty
   useEffect(() => {
-    if (isOnline && onlineIsHost && !onlineInitSentRef.current && onlineRole) {
+    if (isOnline && onlineIsHost && !onlineInitSentRef.current && onlineSend) {
       onlineInitSentRef.current = true;
-      const deck = buildDeck(pairCount);
+      const deck = buildDeck(initialPairs);
+      setPairCount(initialPairs);
       setCards(deck);
-      onlineRole.sendAction({ type: 'memory:init', deck, pairCount });
+      onlineSend({ type: 'memory:init', deck, pairCount: initialPairs });
     }
-  }, [isOnline, onlineIsHost, onlineRole, pairCount]);
+  }, [initialPairs, isOnline, onlineIsHost, onlineSend]);
 
   // Host broadcasts Spectator snapshot updates
   useEffect(() => {
     if (!isOnline || !onlineIsHost || !onlineSendSnap) return;
-    const activeSeat = seats[turnIdx]?.seat ?? 0;
     const activeName = seats[turnIdx]?.avatar.name || 'Player';
     onlineSendSnap({
-      title: 'Emoji Memory',
+      title: `Emoji Memory (${pairCountToDifficulty(pairCount).toUpperCase()})`,
       summary: `${activeName}'s turn · ${turnsUsed} turns`,
       entries: seats.map((s) => ({
         seat: s.seat,
@@ -126,12 +180,13 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
         scoreLabel: `${scores[s.seat] || 0} pairs`,
       })),
     });
-  }, [isOnline, onlineIsHost, onlineSendSnap, scores, seats, turnIdx, turnsUsed]);
+  }, [isOnline, onlineIsHost, onlineSendSnap, pairCount, scores, seats, turnIdx, turnsUsed]);
 
   const spawnFlyingPoint = useCallback((cardIndices: number[], emoji: string, targetSeat: number) => {
-    const targetPct = getCornerTargetPercent(targetSeat);
-    const toX = (window.innerWidth * targetPct.x) / 100;
-    const toY = (window.innerHeight * targetPct.y) / 100;
+    const targetEl = document.querySelector(`[data-turn-avatar="${targetSeat}"]`);
+    const targetRect = targetEl?.getBoundingClientRect();
+    const toX = targetRect ? targetRect.left + targetRect.width / 2 : window.innerWidth * 0.8;
+    const toY = targetRect ? targetRect.top + targetRect.height / 2 : window.innerHeight * 0.25;
 
     const spawned: FlyingEmoji[] = cardIndices.map((idx) => {
       flySeqRef.current += 1;
@@ -165,13 +220,14 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
   }, []);
 
   const resetGame = useCallback(
-    (nextPairs = pairCount, fromRemote = false) => {
+    (nextPairs: 6 | 8 | 12 = pairCount, fromRemote = false) => {
       if (resolveTimerRef.current) {
         window.clearTimeout(resolveTimerRef.current);
         resolveTimerRef.current = null;
       }
       botMemoryRef.current.clear();
       const fresh = buildDeck(nextPairs);
+      setPairCount(nextPairs);
       setCards(fresh);
       setFlipped([]);
       setScores([0, 0, 0, 0]);
@@ -181,43 +237,49 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
       setFlyingEmojis([]);
       setShellStatus('playing');
       setRoundSeed((s) => s + 1);
-      if (!fromRemote && isOnline && onlineRole?.isHost) {
-        onlineRole.sendAction({ type: 'memory:init', deck: fresh, pairCount: nextPairs });
+      if (!fromRemote && isOnline && onlineIsHost && onlineSend) {
+        onlineSend({ type: 'memory:init', deck: fresh, pairCount: nextPairs });
       }
     },
-    [isOnline, onlineRole, pairCount],
+    [isOnline, onlineIsHost, onlineSend, pairCount],
   );
 
   const flipCard = useCallback(
     (idx: number, fromRemote = false) => {
-      if (shellStatus !== 'playing' || (!isOnline && isCountingDown) || locked) return;
-      if (cards[idx]?.matchedBySeat !== null) return;
-      if (flipped.includes(idx)) return;
+      const curCards = cardsRef.current;
+      const curFlipped = flippedRef.current;
+      const curTurnIdx = turnIdxRef.current;
+      if (shellRef.current !== 'playing' || (!isOnline && isCountingDown) || lockedRef.current) return;
+      if (!curCards[idx] || curCards[idx].matchedBySeat !== null) return;
+      if (curFlipped.includes(idx)) return;
 
-      const curSeat = seats[turnIdx].seat;
-      if (!fromRemote && isOnline && onlineRole && curSeat !== onlineRole.mySeat && !seats[turnIdx].isBot) {
+      const curSeatObj = seats[curTurnIdx] || seats[0];
+      const curSeat = curSeatObj.seat;
+      if (!fromRemote && isOnline && curSeat !== onlineMySeat && !curSeatObj.isBot) {
         return;
       }
 
-      if (!fromRemote && isOnline && onlineRole) {
-        onlineRole.sendAction({ type: 'memory:flip', idx });
+      if (!fromRemote && isOnline && onlineSend) {
+        onlineSend({ type: 'memory:flip', idx });
       }
 
       soundEngine.play('click');
-      const card = cards[idx];
+      const card = curCards[idx];
       if (Math.random() < 0.72) {
         botMemoryRef.current.set(idx, card.emoji);
       }
 
-      const nextFlipped = [...flipped, idx];
+      const nextFlipped = [...curFlipped, idx];
+      flippedRef.current = nextFlipped;
       setFlipped(nextFlipped);
 
       if (nextFlipped.length === 2) {
+        lockedRef.current = true;
         setLocked(true);
         setTurnsUsed((t) => t + 1);
         const [aIdx, bIdx] = nextFlipped;
-        const aCard = cards[aIdx];
-        const bCard = cards[bIdx];
+        const aCard = curCards[aIdx];
+        const bCard = curCards[bIdx];
 
         if (aCard.emoji === bCard.emoji) {
           resolveTimerRef.current = window.setTimeout(() => {
@@ -239,11 +301,15 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
               next[curSeat] += 1;
               return next;
             });
+            flippedRef.current = [];
+            lockedRef.current = false;
             setFlipped([]);
             setLocked(false);
           }, 420);
         } else {
           resolveTimerRef.current = window.setTimeout(() => {
+            flippedRef.current = [];
+            lockedRef.current = false;
             setFlipped([]);
             setTurnIdx((t) => (t + 1) % seats.length);
             setLocked(false);
@@ -251,33 +317,53 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
         }
       }
     },
-    [cards, flipped, isCountingDown, isOnline, locked, onlineRole, seats, shellStatus, spawnFlyingPoint, turnIdx],
+    [isCountingDown, isOnline, onlineMySeat, onlineSend, seats, spawnFlyingPoint],
   );
 
-  // Listen to online messages
+  const handleIncoming = useCallback(
+    (seq: number, rawAct: unknown) => {
+      if (seq <= lastActionSeqRef.current) return;
+      lastActionSeqRef.current = seq;
+      const act = rawAct as {
+        type?: string;
+        deck?: CardItem[];
+        pairCount?: 6 | 8 | 12;
+        idx?: number;
+      };
+      if (act?.type === 'memory:init' && Array.isArray(act.deck)) {
+        if (resolveTimerRef.current) {
+          window.clearTimeout(resolveTimerRef.current);
+          resolveTimerRef.current = null;
+        }
+        if (act.pairCount) setPairCount(act.pairCount);
+        setCards(act.deck);
+        flippedRef.current = [];
+        lockedRef.current = false;
+        setFlipped([]);
+        setScores([0, 0, 0, 0]);
+        setTurnIdx(0);
+        setLocked(false);
+        setTurnsUsed(0);
+        setShellStatus('playing');
+      } else if (act?.type === 'memory:flip' && typeof act.idx === 'number') {
+        flipCard(act.idx, true);
+      }
+    },
+    [flipCard],
+  );
+
   useEffect(() => {
-    if (!isOnline || !onlineRole?.incomingAction) return;
-    if (onlineRole.incomingAction.seq === lastActionSeqRef.current) return;
-    lastActionSeqRef.current = onlineRole.incomingAction.seq;
-    const act = onlineRole.incomingAction.action as {
-      type?: string;
-      deck?: CardItem[];
-      pairCount?: 8 | 12;
-      idx?: number;
-    };
-    if (act?.type === 'memory:init' && Array.isArray(act.deck)) {
-      if (act.pairCount) setPairCount(act.pairCount);
-      setCards(act.deck);
-      setFlipped([]);
-      setScores([0, 0, 0, 0]);
-      setTurnIdx(0);
-      setLocked(false);
-      setTurnsUsed(0);
-      setShellStatus('playing');
-    } else if (act?.type === 'memory:flip' && typeof act.idx === 'number') {
-      flipCard(act.idx, true);
-    }
-  }, [flipCard, isOnline, onlineRole?.incomingAction]);
+    if (!isOnline || !onlineSub) return;
+    return onlineSub((incoming) => {
+      if (incoming.gameId !== 'memory') return;
+      handleIncoming(incoming.seq, incoming.action);
+    });
+  }, [handleIncoming, isOnline, onlineSub]);
+
+  useEffect(() => {
+    if (!isOnline || onlineSub || !onlineRole?.incomingAction) return;
+    handleIncoming(onlineRole.incomingAction.seq, onlineRole.incomingAction.action);
+  }, [handleIncoming, isOnline, onlineRole?.incomingAction, onlineSub]);
 
   useEffect(() => {
     return () => {
@@ -288,7 +374,7 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
   const currentSeatObj = seats[turnIdx] || seats[0];
   useEffect(() => {
     if (shellStatus !== 'playing' || (!isOnline && isCountingDown) || locked || !currentSeatObj?.isBot) return;
-    if (isOnline && !onlineRole?.isHost) return;
+    if (isOnline && !onlineIsHost) return;
     if (cards.every((c) => c.matchedBySeat !== null)) return;
 
     const timer = window.setTimeout(() => {
@@ -330,7 +416,7 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
     }, 520);
 
     return () => window.clearTimeout(timer);
-  }, [cards, currentSeatObj, flipCard, flipped, isCountingDown, isOnline, locked, onlineRole?.isHost, shellStatus]);
+  }, [cards, currentSeatObj, flipCard, flipped, isCountingDown, isOnline, locked, onlineIsHost, shellStatus]);
 
   const bestScore = Math.max(...seats.map((s) => scores[s.seat]));
   const leaders = seats.filter((s) => scores[s.seat] === bestScore);
@@ -353,7 +439,14 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
   const canClickCards =
     !locked &&
     !currentSeatObj.isBot &&
-    (isOnline ? !isCountingDown && activeSeat === onlineRole?.mySeat : !isCountingDown);
+    (isOnline ? !isCountingDown && activeSeat === onlineMySeat : !isCountingDown);
+
+  const gridClasses =
+    pairCount === 6
+      ? 'grid-cols-4 max-w-[min(86vw,58dvh)]'
+      : pairCount === 8
+        ? 'grid-cols-4 max-w-[min(86vw,58dvh)]'
+        : 'grid-cols-4 sm:grid-cols-6 max-w-[min(90vw,74dvh)]';
 
   return (
     <GameShell
@@ -361,7 +454,7 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
       status={shellStatus}
       stageBg={activeTheme.soft}
       onPauseToggle={() => setShellStatus((s) => (s === 'playing' ? 'paused' : 'playing'))}
-      onRestart={() => (isOnline && !onlineRole?.isHost ? onExit() : resetGame(pairCount))}
+      onRestart={() => (isOnline && !onlineIsHost ? onExit() : resetGame(pairCount))}
       onExit={onExit}
       musicOn={musicOn}
       sfxOn={sfxOn}
@@ -384,7 +477,6 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
         value: `${scores[s.seat]} pairs`,
       }))}
     >
-      <TurnCornerOverlay players={cornerPlayers} activeSeat={activeSeat} />
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
       <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
@@ -408,38 +500,16 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
         ))}
       </div>
 
-      <div className="w-full h-full max-w-4xl mx-auto px-4 pt-13 pb-16 flex flex-col items-center justify-center gap-3">
-        {(!isOnline || onlineRole?.isHost) && (
-          <div className="flex items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const next: 8 | 12 = pairCount === 8 ? 12 : 8;
-                setPairCount(next);
-                resetGame(next);
-              }}
-              className="px-3.5 py-1.5 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/25 hover:bg-[#F1ECE3] text-xs font-bold text-[#2B2825] shadow-sm cursor-pointer"
-            >
-              Grid: {pairCount === 8 ? '4×4 (Tap for 6×4)' : '6×4 (Tap for 4×4)'}
-            </button>
-          </div>
-        )}
-
-        <div className="w-full flex-1 flex items-center justify-center min-h-0">
-          <div
-            className={`grid gap-2.5 sm:gap-3 w-full ${
-              pairCount === 8
-                ? 'grid-cols-4 max-w-[min(86vw,58dvh)]'
-                : 'grid-cols-4 sm:grid-cols-6 max-w-[min(90vw,74dvh)]'
-            }`}
-          >
+      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
+        <div className="w-full lg:flex-1 flex items-center justify-center min-h-0">
+          <div className={`grid gap-2.5 sm:gap-3 w-full ${gridClasses}`}>
             {cards.map((card, idx) => {
               const isFlipped = flipped.includes(idx);
               const isMatched = card.matchedBySeat !== null;
               const revealed = isFlipped || isMatched;
               const ownerSeat = isMatched ? card.matchedBySeat! : null;
               const ownerTheme =
-                ownerSeat !== null ? getThemeForAvatar(seats[ownerSeat]?.avatar, ownerSeat) : null;
+                ownerSeat !== null ? getThemeForAvatar(seats.find((s) => s.seat === ownerSeat)?.avatar, ownerSeat) : null;
 
               return (
                 <button
@@ -482,6 +552,12 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
             })}
           </div>
         </div>
+
+        <TurnOrderSidebar
+          players={cornerPlayers}
+          activeSeat={activeSeat}
+          mySeat={isOnline ? onlineMySeat : undefined}
+        />
       </div>
     </GameShell>
   );

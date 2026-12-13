@@ -294,5 +294,121 @@ export const GameEmblemSvg: React.FC<{ gameId: GameId; size?: number }> = ({
           <circle cx="22" cy="22" r="4" fill="#F28482" stroke="#2B2825" strokeWidth="1.8" />
         </svg>
       );
+    case 'crowntag':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="10" y="12" width="44" height="40" rx="12" fill="#FDF5DC" stroke="#2B2825" strokeWidth="2.3" />
+          <path d="M16 42L14 23L25 32L32 19L39 32L50 23L48 42H16Z" fill="#F2C14E" stroke="#2B2825" strokeWidth="2.3" strokeLinejoin="round" />
+          <circle cx="32" cy="17" r="3" fill="#F28482" stroke="#2B2825" strokeWidth="1.8" />
+          <circle cx="14" cy="22" r="2.6" fill="#6BA4E8" stroke="#2B2825" strokeWidth="1.6" />
+          <circle cx="50" cy="22" r="2.6" fill="#6CC49E" stroke="#2B2825" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'berrydrop':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="26" cy="36" r="14" fill="#F28482" stroke="#2B2825" strokeWidth="2.3" />
+          <path d="M21 23C24 17 29 17 31 23" fill="#6CC49E" stroke="#2B2825" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="21" cy="34" r="1.7" fill="#FFFDF8" />
+          <circle cx="29" cy="38" r="1.7" fill="#FFFDF8" />
+          <circle cx="24" cy="42" r="1.7" fill="#FFFDF8" />
+          <circle cx="44" cy="24" r="9" fill="#6BA4E8" stroke="#2B2825" strokeWidth="2.2" />
+          <path d="M41 15L44 12L47 15" stroke="#6CC49E" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'tiledrop':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <polygon points="22,14 34,21 34,35 22,42 10,35 10,21" fill="#B392E8" stroke="#2B2825" strokeWidth="2.2" strokeLinejoin="round" />
+          <polygon points="42,14 54,21 54,35 42,42 30,35 30,21" fill="#6CC49E" stroke="#2B2825" strokeWidth="2.2" strokeLinejoin="round" />
+          <polygon points="32,32 44,39 44,53 32,60 20,53 20,39" fill="#F2C14E" stroke="#2B2825" strokeWidth="2.2" strokeDasharray="3 2" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'dots':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="14" y="14" width="18" height="18" fill="#6CC49E" fillOpacity="0.6" />
+          <rect x="32" y="32" width="18" height="18" fill="#F28482" fillOpacity="0.6" />
+          <path d="M14 14H50M14 32H50M14 50H32M14 14V50M32 14V50M50 32V50" stroke="#2B2825" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="14" cy="14" r="3.5" fill="#2B2825" />
+          <circle cx="32" cy="14" r="3.5" fill="#2B2825" />
+          <circle cx="50" cy="14" r="3.5" fill="#2B2825" />
+          <circle cx="14" cy="32" r="3.5" fill="#2B2825" />
+          <circle cx="32" cy="32" r="3.5" fill="#2B2825" />
+          <circle cx="50" cy="32" r="3.5" fill="#2B2825" />
+          <circle cx="14" cy="50" r="3.5" fill="#2B2825" />
+          <circle cx="32" cy="50" r="3.5" fill="#2B2825" />
+          <circle cx="50" cy="50" r="3.5" fill="#2B2825" />
+        </svg>
+      );
+    case 'spyagent':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="22" fill="#FEF0E6" stroke="#2B2825" strokeWidth="2.3" />
+          <path d="M14 30C18 22 46 22 50 30L46 37C41 39 36 37 32 33C28 37 23 39 18 37L14 30Z" fill="#2B2825" />
+          <circle cx="24" cy="32" r="3.5" fill="#F5A278" />
+          <circle cx="40" cy="32" r="3.5" fill="#F5A278" />
+          <path d="M22 19L32 12L42 19" stroke="#2B2825" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'quipclash':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M10 16C10 12.7 12.7 10 16 10H48C51.3 10 54 12.7 54 16V38C54 41.3 51.3 44 48 44H26L14 54V44H16C12.7 44 10 41.3 10 38V16Z" fill="#FCEAF2" stroke="#2B2825" strokeWidth="2.4" strokeLinejoin="round" />
+          <path d="M22 25C24 22 28 22 30 25" stroke="#2B2825" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M35 25C37 22 41 22 43 25" stroke="#2B2825" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M23 32C27 37 37 37 41 32" stroke="#E58EB6" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+    case 'snake':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="16" cy="40" r="8" fill="#6CC49E" stroke="#2B2825" strokeWidth="2.2" />
+          <circle cx="26" cy="30" r="9" fill="#6CC49E" stroke="#2B2825" strokeWidth="2.2" />
+          <circle cx="40" cy="24" r="12" fill="#6CC49E" stroke="#2B2825" strokeWidth="2.4" />
+          <circle cx="37" cy="22" r="2.2" fill="#2B2825" />
+          <circle cx="44" cy="22" r="2.2" fill="#2B2825" />
+          <path d="M37 27C39 29.5 42 29.5 44 27" stroke="#2B2825" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="51" cy="44" r="6" fill="#F28482" stroke="#2B2825" strokeWidth="2" />
+        </svg>
+      );
+    case 'hotpotato':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="30" cy="36" r="18" fill="#3C3733" stroke="#2B2825" strokeWidth="2.4" />
+          <path d="M36 18C38 12 44 10 49 12" stroke="#2B2825" strokeWidth="2.6" strokeLinecap="round" />
+          <polygon points="50,6 52,11 57,12 52,14 50,19 48,14 43,12 48,11" fill="#F2C14E" stroke="#2B2825" strokeWidth="1.5" />
+          <circle cx="24" cy="33" r="2.6" fill="#F5A278" />
+          <circle cx="35" cy="33" r="2.6" fill="#F5A278" />
+          <path d="M24 41C27 38 32 38 35 41" stroke="#F5A278" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'redlight':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="20" y="8" width="24" height="48" rx="10" fill="#3C3733" stroke="#2B2825" strokeWidth="2.4" />
+          <circle cx="32" cy="21" r="7" fill="#F28482" stroke="#2B2825" strokeWidth="2" />
+          <circle cx="32" cy="43" r="7" fill="#6CC49E" stroke="#2B2825" strokeWidth="2" />
+        </svg>
+      );
+    case 'connect4':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="8" y="12" width="48" height="40" rx="8" fill="#6BA4E8" stroke="#2B2825" strokeWidth="2.4" />
+          <circle cx="20" cy="25" r="5.5" fill="#FFFDF8" stroke="#2B2825" strokeWidth="1.8" />
+          <circle cx="32" cy="25" r="5.5" fill="#F2C14E" stroke="#2B2825" strokeWidth="1.8" />
+          <circle cx="44" cy="25" r="5.5" fill="#F28482" stroke="#2B2825" strokeWidth="1.8" />
+          <circle cx="20" cy="39" r="5.5" fill="#F28482" stroke="#2B2825" strokeWidth="1.8" />
+          <circle cx="32" cy="39" r="5.5" fill="#F28482" stroke="#2B2825" strokeWidth="1.8" />
+          <circle cx="44" cy="39" r="5.5" fill="#F2C14E" stroke="#2B2825" strokeWidth="1.8" />
+        </svg>
+      );
+    case 'reaction':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="22" fill="#F1EBFC" stroke="#2B2825" strokeWidth="2.4" />
+          <polygon points="34,12 20,34 31,34 27,52 44,29 33,29" fill="#F2C14E" stroke="#2B2825" strokeWidth="2.2" strokeLinejoin="round" />
+        </svg>
+      );
   }
 };

@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+
+# AI & LLM crawler guidance
+# Structured summary available at /llms.txt
+Allow: /llms.txt
+
+Sitemap: https://pico.hikartik.workers.dev/sitemap.xml

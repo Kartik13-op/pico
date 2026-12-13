@@ -4,6 +4,7 @@ import { AvatarProfile, DEFAULT_SEAT_AVATARS } from '@/src/types/pico';
 import { DashboardSquadPrefs, getThemeForAvatar, SeatRole } from '@/src/utils/avatarStore';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
+import { LegalTabId } from '@/src/data/legalDocs';
 
 const HERO_ART_URL = '/src/assets/images/hero_pico_tabletop_1796998460725.jpg';
 
@@ -14,6 +15,7 @@ interface DashboardViewProps {
   onOpenAvatarStudio: (initialSeat?: number) => void;
   onOpenCoopLibrary: () => void;
   onOpenOnlineRoom: () => void;
+  onOpenLegalDocs?: (tab?: LegalTabId) => void;
   musicOn: boolean;
   sfxOn: boolean;
   onToggleMusic: () => void;
@@ -28,6 +30,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenAvatarStudio,
   onOpenCoopLibrary,
   onOpenOnlineRoom,
+  onOpenLegalDocs,
   musicOn,
   sfxOn,
   onToggleMusic,
@@ -525,6 +528,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </section>
       </main>
+
+      <footer className="w-full max-w-6xl mx-auto px-4 sm:px-8 pb-5 pt-2 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6E685F]">
+        <span>Pico · Cozy Couch &amp; Online Party Games</span>
+        <nav aria-label="Legal documentation" className="flex items-center gap-4 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.play('click');
+              onOpenLegalDocs?.('toc');
+            }}
+            className="hover:text-[#2B2825] underline underline-offset-4 cursor-pointer whitespace-nowrap"
+          >
+            Terms of Use (TOC)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.play('click');
+              onOpenLegalDocs?.('eula');
+            }}
+            className="hover:text-[#2B2825] underline underline-offset-4 cursor-pointer whitespace-nowrap"
+          >
+            EULA
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.play('click');
+              onOpenLegalDocs?.('privacy');
+            }}
+            className="hover:text-[#2B2825] underline underline-offset-4 cursor-pointer whitespace-nowrap"
+          >
+            Privacy &amp; Fair Play
+          </button>
+        </nav>
+      </footer>
     </div>
   );
 };

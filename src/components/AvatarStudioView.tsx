@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Check, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Check, Lock, RotateCcw } from 'lucide-react';
 import {
   AvatarProfile,
   AvatarShape,
@@ -12,6 +12,9 @@ import { soundEngine } from '@/src/audio/soundEngine';
 interface AvatarStudioViewProps {
   avatars: AvatarProfile[];
   initialSeat?: number;
+  takenColorIndices?: number[];
+  onlineAvatarOverride?: AvatarProfile;
+  singleOnlineSeatMode?: boolean;
   onSave: (next: AvatarProfile[]) => void;
   onBack: () => void;
 }
@@ -27,16 +30,22 @@ const SHAPES: Array<{ id: AvatarShape; label: string; hint: string }> = [
 export const AvatarStudioView: React.FC<AvatarStudioViewProps> = ({
   avatars,
   initialSeat = 0,
+  takenColorIndices = [],
+  onlineAvatarOverride,
+  singleOnlineSeatMode = false,
   onSave,
   onBack,
 }) => {
   const [drafts, setDrafts] = useState<AvatarProfile[]>(() =>
-    [0, 1, 2, 3].map((i) => ({ ...(avatars[i] || DEFAULT_SEAT_AVATARS[i]) })),
+    [0, 1, 2, 3].map((i) => ({
+      ...(i === 0 && onlineAvatarOverride ? onlineAvatarOverride : avatars[i] || DEFAULT_SEAT_AVATARS[i]),
+    })),
   );
   const [activeSeat, setActiveSeat] = useState<number>(
-    initialSeat >= 0 && initialSeat < 4 ? initialSeat : 0,
+    singleOnlineSeatMode ? 0 : initialSeat >= 0 && initialSeat < 4 ? initialSeat : 0,
   );
 
+  const takenSet = new Set(takenColorIndices);
   const current = drafts[activeSeat] || DEFAULT_SEAT_AVATARS[0];
   const activeColor = PLAYER_COLORS[current.colorIndex] || PLAYER_COLORS[0];
 
@@ -74,7 +83,7 @@ export const AvatarStudioView: React.FC<AvatarStudioViewProps> = ({
         </button>
 
         <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight">
-          Avatar Studio
+          {singleOnlineSeatMode ? 'Edit Online Avatar' : 'Avatar Studio'}
         </h1>
 
         <button
@@ -90,35 +99,37 @@ export const AvatarStudioView: React.FC<AvatarStudioViewProps> = ({
       {/* Widened Studio Body */}
       <main className="w-full max-w-6xl mx-auto px-4 sm:px-8 py-4 flex-1 flex flex-col gap-6">
         {/* Top Seat Switcher Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[0, 1, 2, 3].map((seat) => {
-            const av = drafts[seat];
-            const theme = PLAYER_COLORS[av.colorIndex] || PLAYER_COLORS[seat];
-            const selected = seat === activeSeat;
-            return (
-              <button
-                key={seat}
-                type="button"
-                onClick={() => {
-                  soundEngine.play('click');
-                  setActiveSeat(seat);
-                }}
-                style={{ backgroundColor: selected ? theme.soft : '#F1ECE3' }}
-                className={`p-3 rounded-2xl border-2 flex items-center gap-3 transition cursor-pointer ${
-                  selected ? 'border-[#2B2825] shadow-sm' : 'border-transparent hover:border-[#2B2825]/30'
-                }`}
-              >
-                <PicoBuddySvg seat={seat} avatar={av} size={44} happy={selected} />
-                <div className="text-left min-w-0">
-                  <div className="text-[11px] font-semibold text-[#6E685F]">
-                    {seat === 0 ? 'Primary · Online' : `Player ${seat + 1}`}
+        {!singleOnlineSeatMode && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[0, 1, 2, 3].map((seat) => {
+              const av = drafts[seat];
+              const theme = PLAYER_COLORS[av.colorIndex] || PLAYER_COLORS[seat];
+              const selected = seat === activeSeat;
+              return (
+                <button
+                  key={seat}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.play('click');
+                    setActiveSeat(seat);
+                  }}
+                  style={{ backgroundColor: selected ? theme.soft : '#F1ECE3' }}
+                  className={`p-3 rounded-2xl border-2 flex items-center gap-3 transition cursor-pointer ${
+                    selected ? 'border-[#2B2825] shadow-sm' : 'border-transparent hover:border-[#2B2825]/30'
+                  }`}
+                >
+                  <PicoBuddySvg seat={seat} avatar={av} size={44} happy={selected} />
+                  <div className="text-left min-w-0">
+                    <div className="text-[11px] font-semibold text-[#6E685F]">
+                      {seat === 0 ? 'Primary · Online' : `Player ${seat + 1}`}
+                    </div>
+                    <div className="font-display font-bold text-base truncate">{av.name}</div>
                   </div>
-                  <div className="font-display font-bold text-base truncate">{av.name}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Wide Split Studio: Live Stage + Name + Colors on Left, Shelf of Shapes on Right */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -137,9 +148,11 @@ export const AvatarStudioView: React.FC<AvatarStudioViewProps> = ({
                 />
               </div>
               <div className="text-xs font-semibold text-[#6E685F]">
-                {activeSeat === 0
-                  ? 'Your primary avatar follows you into Online Rooms too'
-                  : `Couch Player ${activeSeat + 1} Avatar`}
+                {singleOnlineSeatMode
+                  ? 'Pick any available color and shape for this online room'
+                  : activeSeat === 0
+                    ? 'Your primary avatar follows you into Online Rooms too'
+                    : `Couch Player ${activeSeat + 1} Avatar`}
               </div>
             </div>
 
@@ -164,25 +177,45 @@ export const AvatarStudioView: React.FC<AvatarStudioViewProps> = ({
                 <div className="flex items-center gap-2.5 flex-wrap">
                   {PLAYER_COLORS.map((c) => {
                     const active = current.colorIndex === c.id;
+                    const isTaken =
+                      (singleOnlineSeatMode || activeSeat === 0) &&
+                      takenSet.has(c.id) &&
+                      c.id !== current.colorIndex;
                     return (
                       <button
                         key={c.id}
                         type="button"
+                        disabled={isTaken}
                         onClick={() => {
+                          if (isTaken) return;
                           soundEngine.play('click');
                           updateCurrent({ colorIndex: c.id });
                         }}
-                        aria-label={`Color ${c.name}`}
+                        title={isTaken ? `${c.name} is already used in this room` : c.name}
+                        aria-label={isTaken ? `${c.name} taken` : `Color ${c.name}`}
                         style={{ backgroundColor: c.solid }}
-                        className={`w-11 h-11 rounded-2xl border-2 transition cursor-pointer flex items-center justify-center ${
-                          active ? 'border-[#2B2825] scale-110 shadow-sm' : 'border-[#2B2825]/30'
+                        className={`w-11 h-11 rounded-2xl border-2 transition flex items-center justify-center ${
+                          isTaken
+                            ? 'opacity-35 border-[#2B2825]/30 cursor-not-allowed'
+                            : active
+                              ? 'border-[#2B2825] scale-110 shadow-sm cursor-pointer'
+                              : 'border-[#2B2825]/30 cursor-pointer'
                         }`}
                       >
-                        {active && <Check className="w-4 h-4 text-[#2B2825] stroke-[3]" />}
+                        {isTaken ? (
+                          <Lock className="w-4 h-4 text-[#2B2825]" />
+                        ) : active ? (
+                          <Check className="w-4 h-4 text-[#2B2825] stroke-[3]" />
+                        ) : null}
                       </button>
                     );
                   })}
                 </div>
+                {takenColorIndices.length > 0 && (
+                  <p className="text-[11px] font-semibold text-[#4C4740]">
+                    Locked colors are already reserved by other players in your room.
+                  </p>
+                )}
               </div>
             </div>
           </section>
