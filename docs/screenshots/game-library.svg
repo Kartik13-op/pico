@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-label="Pico offline splitscreen game library">
+  <rect width="1280" height="720" fill="#FFFFFF"/>
+
+  <!-- Header -->
+  <g transform="translate(64, 28)">
+    <rect x="0" y="4" width="84" height="40" rx="12" fill="#DCE1E8"/>
+    <rect x="0" y="0" width="84" height="40" rx="12" fill="#FFFFFF" stroke="#E2E6ED" stroke-width="1.5"/>
+    <text x="42" y="25" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700" fill="#14171A">Home</text>
+
+    <text x="108" y="23" font-family="ui-sans-serif, system-ui, sans-serif" font-size="28" font-weight="800" fill="#14171A">Offline Splitscreen</text>
+    <text x="108" y="43" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="500" fill="#5C6570">22 local games · Select any tile to configure rules and start</text>
+
+    <!-- Squad Preview -->
+    <g transform="translate(970, 10)">
+      <circle cx="16" cy="14" r="12" fill="#F28482" stroke="#14171A" stroke-width="2"/>
+      <text x="34" y="19" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600" fill="#14171A">Coral</text>
+      <rect x="82" y="2" width="24" height="24" rx="6" fill="#6BA4E8" stroke="#14171A" stroke-width="2"/>
+      <text x="114" y="19" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600" fill="#14171A">Sky</text>
+    </g>
+  </g>
+  <line x1="64" y1="92" x2="1216" y2="92" stroke="#E4E7EC" stroke-width="1"/>
+
+  <!-- Filter Row -->
+  <g transform="translate(64, 114)">
+    <rect x="0" y="0" width="336" height="36" rx="10" fill="#F1F3F6"/>
+    <rect x="4" y="4" width="84" height="28" rx="8" fill="#FFFFFF"/>
+    <text x="46" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600" fill="#14171A">All Levels</text>
+    <text x="132" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">Little Kids</text>
+    <text x="216" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">Casual</text>
+    <text x="292" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">Gamers</text>
+
+    <rect x="356" y="0" width="268" height="36" rx="10" fill="#F1F3F6"/>
+    <rect x="360" y="4" width="90" height="28" rx="8" fill="#FFFFFF"/>
+    <text x="405" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600" fill="#14171A">Any Players</text>
+    <text x="476" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">Solo</text>
+    <text x="526" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2P</text>
+    <text x="582" y="22" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2–4P</text>
+  </g>
+
+  <!-- 3x3 Minimal Console Game Grid -->
+  <g transform="translate(64, 174)">
+    <!-- Row 1 -->
+    <!-- Card 1: Sumo Bump -->
+    <g transform="translate(0, 0)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#FCE8E6"/>
+      <circle cx="46" cy="46" r="14" fill="#F28482" stroke="#14171A" stroke-width="2.5"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Sumo Bump</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Little Kids</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Nudge friends out of the shrinking ring.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2–4 Players · Party Reflex</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <!-- Card 2: Sub Hunt -->
+    <g transform="translate(391, 0)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#E6F0FC"/>
+      <rect x="28" y="38" width="36" height="16" rx="8" fill="#6BA4E8" stroke="#14171A" stroke-width="2.2"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Sub Hunt</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Casual</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Drag fleet subs and launch cannon shots.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2–7 Players · Board &amp; Naval</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <!-- Card 3: Tail Train -->
+    <g transform="translate(782, 0)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#E5F7EE"/>
+      <circle cx="36" cy="52" r="7" fill="#6CC49E" stroke="#14171A" stroke-width="2"/>
+      <circle cx="48" cy="46" r="8" fill="#6CC49E" stroke="#14171A" stroke-width="2"/>
+      <circle cx="60" cy="40" r="9" fill="#6CC49E" stroke="#14171A" stroke-width="2"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Tail Train</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Casual</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Collect berries to grow a buddy snake.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2–4 Players · Action &amp; Duel</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <!-- Row 2 -->
+    <g transform="translate(0, 170)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#FDF5DC"/>
+      <rect x="30" y="30" width="32" height="32" rx="6" fill="#F2C14E" stroke="#14171A" stroke-width="2.2"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Cozy Squares</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Little Kids</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Connect dots and stamp boxes with buddies.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2–4 Players · Board &amp; Classic</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <g transform="translate(391, 170)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#E5F7EE"/>
+      <rect x="29" y="29" width="14" height="14" rx="3" fill="#6CC49E"/>
+      <rect x="47" y="29" width="14" height="14" rx="3" fill="#F2C14E"/>
+      <rect x="29" y="47" width="14" height="14" rx="3" fill="#E4E7EC"/>
+      <rect x="47" y="47" width="14" height="14" rx="3" fill="#6CC49E"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Wordy</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Casual</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">5-letter deduction duels with shared hints.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">1–4 Players · Word &amp; Puzzle</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <g transform="translate(782, 170)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#F1EBFC"/>
+      <circle cx="38" cy="40" r="8" fill="#F28482"/>
+      <circle cx="54" cy="40" r="8" fill="#F2C14E"/>
+      <circle cx="38" cy="56" r="8" fill="#F2C14E"/>
+      <circle cx="54" cy="56" r="8" fill="#F28482"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Drop Four</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Little Kids</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Stack colored discs to line up four in a row.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2 Players · Board &amp; Classic</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <!-- Row 3 -->
+    <g transform="translate(0, 340)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#E6F0FC"/>
+      <polygon points="46,28 58,62 34,62" fill="#14171A"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Chess</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Gamers</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Classic 8×8 strategy with legal hints &amp; AI.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">1–2 Players · Board &amp; Classic</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <g transform="translate(391, 340)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#FCE8E6"/>
+      <circle cx="46" cy="46" r="14" fill="none" stroke="#F28482" stroke-width="4"/>
+      <circle cx="46" cy="46" r="4" fill="#14171A"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Air Hockey</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Casual</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Fast two-paddle rink defense &amp; bank shots.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">1–2 Players · Action &amp; Duel</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+
+    <g transform="translate(782, 340)">
+      <rect x="0" y="3" width="370" height="148" rx="18" fill="#E6E9EF"/>
+      <rect x="0" y="0" width="370" height="148" rx="18" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1.5"/>
+      <rect x="18" y="18" width="56" height="56" rx="14" fill="#FDF5DC"/>
+      <circle cx="46" cy="46" r="15" fill="#F28482" stroke="#14171A" stroke-width="2.2"/>
+      <text x="90" y="36" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700" fill="#14171A">Bomb Pass</text>
+      <text x="352" y="36" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="500" fill="#5C6570">Little Kids</text>
+      <text x="90" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#5C6570">Tag another buddy before the fuse reaches zero.</text>
+      <line x1="18" y1="104" x2="352" y2="104" stroke="#F0F2F5" stroke-width="1"/>
+      <text x="18" y="128" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#5C6570">2–4 Players · Party Reflex</text>
+      <text x="352" y="128" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#1E8E5A">Play</text>
+    </g>
+  </g>
+</svg>
