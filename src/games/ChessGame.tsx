@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { ChessPieceSvg } from '@/src/components/svg/ChessPieceSvg';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
@@ -188,10 +189,10 @@ export const ChessGame: React.FC<ChessProps> = ({
     >
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
-        <div className="flex flex-col items-center gap-2 shrink-0">
+      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-4 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-hidden">
+        <div className="flex-1 w-full h-full min-w-0 min-h-0 flex flex-col items-center justify-center gap-1.5">
           {/* Top Captured Strip */}
-          <div className="w-[min(86vw,60dvh)] flex items-center justify-between gap-3">
+          <div className="shrink-0 w-full max-w-[560px] flex items-center justify-between gap-3">
             <div className="flex items-center gap-1 min-h-[22px]">
               {state.capturedW.map((p, i) => (
                 <ChessPieceSvg key={i} type={p.type} color={p.color} size={18} />
@@ -205,7 +206,11 @@ export const ChessGame: React.FC<ChessProps> = ({
           </div>
 
           {/* 8x8 Cozy Sage & Cream Chessboard */}
-          <div className="relative w-[min(86vw,60dvh)] lg:w-[min(54vw,70dvh)] aspect-square rounded-2xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FAF7F2]">
+          <AspectBoard
+            aspectRatio={1}
+            maxWidth={580}
+            className="relative rounded-2xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FAF7F2]"
+          >
             <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
               {rows.map((r) =>
                 cols.map((c) => {
@@ -274,10 +279,10 @@ export const ChessGame: React.FC<ChessProps> = ({
                 </div>
               </div>
             )}
-          </div>
+          </AspectBoard>
 
           {/* Bottom Captured Strip */}
-          <div className="w-[min(86vw,60dvh)] flex items-center justify-end gap-1 min-h-[22px]">
+          <div className="shrink-0 w-full max-w-[560px] flex items-center justify-end gap-1 min-h-[22px]">
             {state.capturedB.map((p, i) => (
               <ChessPieceSvg key={i} type={p.type} color={p.color} size={18} />
             ))}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
@@ -7,6 +8,12 @@ import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface TileDropProps {
@@ -133,6 +140,15 @@ export const TileDropGame: React.FC<TileDropProps> = ({
   const countdownRef = useRef<boolean>(isCountingDown);
   const avatarsRef = useRef<Record<number, AvatarProfile>>({});
   const syncClockRef = useRef(0);
+  const roundIdRef = useRef(1);
+  const timelineRef = useRef(
+    new SnapshotTimeline<{
+      roundId: number;
+      hoppers: Array<{ seat: number; x: number; y: number; alive: boolean; wins: number; hop: boolean }>;
+    }>(),
+  );
+  const inputGateRef = useRef(new InputRateGate(34, 16));
+  const predMyRef = useRef<{ x: number; y: number; roundId: number } | null>(null);
 
   useEffect(() => {
     shellRef.current = shellStatus;
@@ -168,6 +184,10 @@ export const TileDropGame: React.FC<TileDropProps> = ({
       };
     });
     roundBreakRef.current = 0;
+    roundIdRef.current += 1;
+    timelineRef.current.reset();
+    inputGateRef.current.reset();
+    predMyRef.current = null;
   }, [seatConfig]);
 
   const resetGame = useCallback(() => {
@@ -229,6 +249,8 @@ export const TileDropGame: React.FC<TileDropProps> = ({
     (_seq: number, rawAct: unknown) => {
       const act = rawAct as {
         type?: string;
+        ht?: number;
+        roundId?: number;
         seat?: number;
         dx?: number;
         dy?: number;
@@ -241,25 +263,28 @@ export const TileDropGame: React.FC<TileDropProps> = ({
       } else if (act?.type === 'tiledrop:hop' && typeof act.seat === 'number' && onlineIsHost) {
         triggerHop(act.seat, true);
       } else if (act?.type === 'tiledrop:sync' && !onlineIsHost) {
+        const nextRoundId = typeof act.roundId === 'number' ? act.roundId : roundIdRef.current;
+        if (nextRoundId !== roundIdRef.current) {
+          roundIdRef.current = nextRoundId;
+          timelineRef.current.reset();
+          predMyRef.current = null;
+          for (const tile of tilesRef.current) tile.state = 'solid';
+        }
         if (Array.isArray(act.hoppers)) {
+          timelineRef.current.push(act.ht ?? performance.now(), {
+            roundId: nextRoundId,
+            hoppers: act.hoppers.map((hh) => ({ ...hh })),
+          });
           const wArr = Array(7).fill(0);
           for (const hh of act.hoppers) {
-            const p = hoppersRef.current.find((x) => x.seat === hh.seat);
-            if (p) {
-              p.x = hh.x;
-              p.y = hh.y;
-              p.alive = hh.alive;
-              p.wins = hh.wins;
-              p.hopTimer = hh.hop ? 0.12 : 0;
-            }
             wArr[hh.seat] = hh.wins;
           }
           setWins(wArr);
         }
         if (Array.isArray(act.tiles)) {
-          for (const tt of act.tiles) {
-            const tile = tilesRef.current.find((x) => x.id === tt.id);
-            if (tile) tile.state = tt.s;
+          const stateById = new Map(act.tiles.map((tt) => [tt.id, tt.s]));
+          for (const tile of tilesRef.current) {
+            tile.state = stateById.get(tile.id) ?? 'solid';
           }
         }
         if (typeof act.winner === 'number' && shellRef.current === 'playing') {
@@ -330,15 +355,7 @@ export const TileDropGame: React.FC<TileDropProps> = ({
     [isOnline, onlineMySeat, setup.inputMode],
   );
 
-  useEffect(() => {
-    if (!isOnline || onlineIsHost || !onlineSend) return;
-    const t = window.setInterval(() => {
-      if (shellRef.current !== 'playing') return;
-      const v = readInput(onlineMySeat);
-      onlineSend({ type: 'tiledrop:input', seat: onlineMySeat, dx: v.x, dy: v.y });
-    }, 55);
-    return () => window.clearInterval(t);
-  }, [isOnline, onlineIsHost, onlineMySeat, onlineSend, readInput]);
+  // Client input stream is event/rate-gated inside the RAF loop for low latency
 
   useEffect(() => {
     let raf = 0;
@@ -393,6 +410,57 @@ export const TileDropGame: React.FC<TileDropProps> = ({
     const tick = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
+
+      if (isOnline && !onlineIsHost) {
+        const v = readInput(onlineMySeat);
+        if (onlineSend && shellRef.current === 'playing' && inputGateRef.current.shouldSend(v.x, v.y, now)) {
+          onlineSend({ type: 'tiledrop:input', seat: onlineMySeat, dx: v.x, dy: v.y });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha } = sampled;
+          const prevMap = new Map(prev.hoppers.map((h) => [h.seat, h]));
+          for (const nh of next.hoppers) {
+            const p = hoppersRef.current.find((x) => x.seat === nh.seat);
+            if (!p) continue;
+            const ph = prevMap.get(nh.seat) || nh;
+            const authX = lerp(ph.x, nh.x, alpha);
+            const authY = lerp(ph.y, nh.y, alpha);
+            p.alive = nh.alive;
+            p.wins = nh.wins;
+            p.hopTimer = nh.hop ? 0.12 : 0;
+
+            if (nh.seat === onlineMySeat && nh.alive && shellRef.current === 'playing') {
+              const pred = predMyRef.current;
+              if (!pred || pred.roundId !== next.roundId || !ph.alive) {
+                predMyRef.current = { x: authX, y: authY, roundId: next.roundId };
+                p.x = authX;
+                p.y = authY;
+              } else {
+                if (!nh.hop) {
+                  pred.x += v.x * 215 * dt;
+                  pred.y += v.y * 215 * dt;
+                }
+                const rec = reconcilePredictedPos(pred.x, pred.y, authX, authY, dt, {
+                  teleportDist: 120,
+                  hardPullDist: 28,
+                  gentleRate: 5,
+                  firmRate: 15,
+                });
+                pred.x = rec.x;
+                pred.y = rec.y;
+                p.x = pred.x;
+                p.y = pred.y;
+              }
+            } else {
+              if (nh.seat === onlineMySeat && !nh.alive) predMyRef.current = null;
+              p.x = authX;
+              p.y = authY;
+            }
+          }
+        }
+      }
 
       if (shellRef.current === 'playing' && !countdownRef.current && (!isOnline || onlineIsHost)) {
         if (roundBreakRef.current > 0) {
@@ -480,10 +548,12 @@ export const TileDropGame: React.FC<TileDropProps> = ({
           }
         }
 
-        if (isOnline && onlineSend && now - syncClockRef.current > 50) {
+        if (isOnline && onlineSend && now - syncClockRef.current > 36) {
           syncClockRef.current = now;
           onlineSend({
             type: 'tiledrop:sync',
+            ht: Math.round(now),
+            roundId: roundIdRef.current,
             hoppers: hoppersRef.current.map((h) => ({
               seat: h.seat,
               x: Math.round(h.x),
@@ -556,8 +626,8 @@ export const TileDropGame: React.FC<TileDropProps> = ({
       />
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center px-3 pt-12 pb-3 gap-2">
-        <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center px-3 pt-12 pb-3 gap-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-center gap-2">
           {seatConfig.map((s) => {
             const theme = getThemeForAvatar(s.avatar, s.seat);
             return (
@@ -575,9 +645,12 @@ export const TileDropGame: React.FC<TileDropProps> = ({
           })}
         </div>
 
-        <div className="w-[min(94vw,126dvh)] aspect-[880/560] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#D7EBF7]">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#D7EBF7]"
+        >
           <canvas ref={canvasRef} width={W} height={H} className="w-full h-full block" />
-        </div>
+        </AspectBoard>
       </div>
 
       {showTouchPads &&

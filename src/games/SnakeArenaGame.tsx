@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
@@ -7,6 +8,12 @@ import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawAvatarShapePath, drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  lerpAngle,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface SnakeArenaProps {
@@ -179,6 +186,10 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
   const boostPendingRef = useRef<Record<number, boolean>>({});
   const remoteInputsRef = useRef<Record<number, StickVec>>({});
   const lastSeqRef = useRef(-1);
+  const timelineRef = useRef(
+    new SnapshotTimeline<{ snakes: SnakeEntity[]; fruits: FruitItem[]; roundNum: number }>(),
+  );
+  const inputGateRef = useRef(new InputRateGate(34, 16));
 
   const onlineSend = onlineRole?.sendAction;
   const onlineSub = onlineRole?.subscribeActions;
@@ -210,6 +221,8 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
       for (let i = 0; i < 6; i++) initialFruits.push(spawnFruit(initialFruits));
       fruitsRef.current = initialFruits;
       roundResettingRef.current = false;
+      timelineRef.current.reset();
+      inputGateRef.current.reset();
     },
     [seatConfig.activeSet, seatConfig.botSet],
   );
@@ -296,18 +309,7 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
     };
   }, [isOnline, onlineRole, triggerBoost]);
 
-  // Guest input broadcast
-  useEffect(() => {
-    if (!isOnline || isHostSim || !onlineSend || !onlineRole) return;
-    const mySeat = onlineRole.mySeat;
-    const timer = window.setInterval(() => {
-      const k = keyInputsRef.current[mySeat] || { x: 0, y: 0 };
-      const j = joyInputsRef.current[mySeat] || { x: 0, y: 0 };
-      const vec = Math.hypot(j.x, j.y) > 0.1 ? j : k;
-      onlineSend({ type: 'snake:input', seat: mySeat, vec });
-    }, 50);
-    return () => window.clearInterval(timer);
-  }, [isHostSim, isOnline, onlineRole, onlineSend]);
+  // Guest input broadcast is event/rate-gated inside the RAF loop
 
   const applyNetMsg = useCallback(
     (seq: number, rawAct: unknown) => {
@@ -315,6 +317,7 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
       lastSeqRef.current = seq;
       const act = rawAct as {
         type?: string;
+        ht?: number;
         seat?: number;
         vec?: StickVec;
         boost?: boolean;
@@ -327,10 +330,22 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
         if (act.vec) remoteInputsRef.current[act.seat] = act.vec;
         if (act.boost) boostPendingRef.current[act.seat] = true;
       } else if (act?.type === 'snake:state' && !isHostSim) {
-        if (Array.isArray(act.snakes)) snakesRef.current = act.snakes;
-        if (Array.isArray(act.fruits)) fruitsRef.current = act.fruits;
-        if (typeof act.roundNum === 'number') setRoundNum(act.roundNum);
-        if (act.snakes) {
+        const nextRound = typeof act.roundNum === 'number' ? act.roundNum : roundNumRef.current;
+        if (nextRound !== roundNumRef.current) {
+          roundNumRef.current = nextRound;
+          setRoundNum(nextRound);
+          timelineRef.current.reset();
+        }
+        if (Array.isArray(act.snakes) && Array.isArray(act.fruits)) {
+          const clonedSnakes = act.snakes.map((s) => ({
+            ...s,
+            trail: s.trail.map((pt) => ({ ...pt })),
+          }));
+          timelineRef.current.push(act.ht ?? performance.now(), {
+            snakes: clonedSnakes,
+            fruits: act.fruits.map((f) => ({ ...f })),
+            roundNum: nextRound,
+          });
           setScores(act.snakes.map((s) => (isSolo ? s.fruits : s.wins)));
         }
       } else if (act?.type === 'snake:win' && !isHostSim) {
@@ -365,6 +380,48 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
     const tick = (now: number) => {
       const dt = Math.min(0.04, (now - last) / 1000);
       last = now;
+
+      if (isOnline && !isHostSim && onlineRole) {
+        const mySeat = onlineRole.mySeat;
+        const k = keyInputsRef.current[mySeat] || { x: 0, y: 0 };
+        const j = joyInputsRef.current[mySeat] || { x: 0, y: 0 };
+        const vec = Math.hypot(j.x, j.y) > 0.1 ? j : k;
+        if (onlineSend && shellRef.current === 'playing' && inputGateRef.current.shouldSend(vec.x, vec.y, now)) {
+          onlineSend({ type: 'snake:input', seat: mySeat, vec });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha, extrapSec } = sampled;
+          const prevMap = new Map(prev.snakes.map((s) => [s.seat, s]));
+          snakesRef.current = next.snakes.map((ns) => {
+            const ps = prevMap.get(ns.seat) || ns;
+            const angle = lerpAngle(ps.angle, ns.angle, alpha);
+            const pHead = ps.trail[0] || ns.trail[0];
+            const nHead = ns.trail[0] || pHead;
+            if (!nHead || !pHead) return ns;
+            const speed = ns.boostTimer > 0 ? 270 : 178;
+            const headX = Math.max(
+              14,
+              Math.min(W - 14, lerp(pHead.x, nHead.x, alpha) + Math.cos(angle) * speed * extrapSec),
+            );
+            const headY = Math.max(
+              14,
+              Math.min(H - 14, lerp(pHead.y, nHead.y, alpha) + Math.sin(angle) * speed * extrapSec),
+            );
+            const body = ns.trail.map((pt, i) => {
+              const prevPt = ps.trail[i] || pt;
+              return { x: lerp(prevPt.x, pt.x, alpha), y: lerp(prevPt.y, pt.y, alpha) };
+            });
+            return {
+              ...ns,
+              angle,
+              trail: [{ x: headX, y: headY }, ...body],
+            };
+          });
+          fruitsRef.current = next.fruits;
+        }
+      }
 
       const snakes = snakesRef.current;
       const fruits = fruitsRef.current;
@@ -522,10 +579,11 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
 
         if (isOnline && onlineSend) {
           syncAccum += dt;
-          if (syncAccum >= 0.05) {
+          if (syncAccum >= 0.036) {
             syncAccum = 0;
             onlineSend({
               type: 'snake:state',
+              ht: Math.round(now),
               snakes: snakes.filter((s) => s.active).map((s) => ({
                 ...s,
                 trail: s.trail.filter((_, idx) => idx % 2 === 0 || idx === 0),
@@ -643,7 +701,7 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [initRound, isHostSim, isOnline, isSolo, onlineSend, onlineSendSnap]);
+  }, [initRound, isHostSim, isOnline, isSolo, onlineRole, onlineSend, onlineSendSnap]);
 
   const cornerPositions: Array<'bottom-left' | 'top-right' | 'top-left' | 'bottom-right'> = [
     'bottom-left',
@@ -708,8 +766,8 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
           />
         ))}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center px-3 pt-14 pb-6 gap-2">
-        <div className="flex items-center gap-3 flex-wrap justify-center">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center px-3 pt-14 pb-6 gap-2">
+        <div className="shrink-0 flex items-center gap-3 flex-wrap justify-center">
           <span className="px-3 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/25 text-xs font-bold">
             {isSolo ? `Fruits: ${scores[0] || 0}` : `Round ${roundNum} · First to ${TARGET_WINS} wins`}
           </span>
@@ -727,14 +785,17 @@ export const SnakeArenaGame: React.FC<SnakeArenaProps> = ({
           })}
         </div>
 
-        <div className="w-[min(92vw,112dvh)] aspect-[860/560] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#E5F7EE]">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#E5F7EE]"
+        >
           <canvas
             ref={canvasRef}
             width={W}
             height={H}
             className="w-full h-full block"
           />
-        </div>
+        </AspectBoard>
       </div>
     </GameShell>
   );

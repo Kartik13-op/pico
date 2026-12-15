@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
@@ -309,9 +310,9 @@ export const SnapReflexGame: React.FC<SnapReflexProps> = ({
     >
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="w-full h-full max-w-4xl mx-auto px-4 pt-14 pb-6 flex flex-col items-center justify-center gap-5 overflow-y-auto">
+      <div className="w-full h-full min-h-0 max-w-4xl mx-auto px-4 pt-14 pb-6 flex flex-col items-center justify-center gap-3">
         {/* Scoreboard Strip */}
-        <div className="flex flex-wrap justify-center gap-2">
+        <div className="shrink-0 flex flex-wrap justify-center gap-2">
           {activeIndices.map((seat) => {
             const av = seatConfig.avatars[seat];
             const theme = getThemeForAvatar(av, seat);
@@ -331,8 +332,10 @@ export const SnapReflexGame: React.FC<SnapReflexProps> = ({
         </div>
 
         {/* Center Spotlight Card */}
-        <div
-          className={`w-full max-w-md aspect-[4/3] rounded-3xl border-[4px] border-[#2B2825] shadow-lg flex flex-col items-center justify-center p-6 text-center transition-colors ${
+        <AspectBoard
+          aspectRatio={4 / 3}
+          maxWidth={448}
+          className={`rounded-3xl border-[4px] border-[#2B2825] shadow-lg flex flex-col items-center justify-center p-5 text-center transition-colors ${
             signal === 'snap'
               ? 'bg-[#F2C14E] animate-pico-pop'
               : signal === 'decoy'
@@ -342,19 +345,19 @@ export const SnapReflexGame: React.FC<SnapReflexProps> = ({
                   : 'bg-[#FFFDF8]'
           }`}
         >
-          <div className="text-5xl sm:text-6xl mb-3">
+          <div className="text-4xl sm:text-5xl mb-2">
             {signal === 'snap' ? '⚡' : signal === 'decoy' ? '🔺' : signal === 'scored' ? '🎉' : '👀'}
           </div>
-          <h2 className="font-display font-bold text-3xl sm:text-4xl text-[#2B2825]">
+          <h2 className="font-display font-bold text-2xl sm:text-4xl text-[#2B2825]">
             {bannerText}
           </h2>
           <p className="text-xs font-semibold text-[#4C4740] mt-2">
             Only hit your button when SNAP NOW!! flashes!
           </p>
-        </div>
+        </AspectBoard>
 
         {/* Tap Pads */}
-        <div className="flex flex-wrap justify-center gap-3 w-full">
+        <div className="shrink-0 flex flex-wrap justify-center gap-3 w-full">
           {tapSeats.map((seat) => {
             const av = seatConfig.avatars[seat];
             const theme = getThemeForAvatar(av, seat);

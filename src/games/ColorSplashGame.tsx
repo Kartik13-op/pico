@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
@@ -7,6 +8,12 @@ import { soundEngine } from '@/src/audio/soundEngine';
 import { MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface SplashProps {
@@ -109,6 +116,9 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
     star: { active: true, c: Math.floor(COLS / 2), r: Math.floor(ROWS / 2), timer: 0 },
     lastHudSec: ROUND_SECONDS,
   });
+  const timelineRef = useRef(new SnapshotTimeline<{ painters: Painter[] }>());
+  const inputGateRef = useRef(new InputRateGate(34, 16));
+  const predMyRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     shellRef.current = shellStatus;
@@ -152,6 +162,9 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
       };
     });
 
+    timelineRef.current.reset();
+    inputGateRef.current.reset();
+    predMyRef.current = null;
     setTimeLeft(ROUND_SECONDS);
     setCounts([1, 1, seatConfig.totalActive >= 3 ? 1 : 0, seatConfig.totalActive >= 4 ? 1 : 0]);
     setShellStatus('playing');
@@ -169,6 +182,7 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
     lastActionSeqRef.current = seq;
     const act = rawAct as {
       type?: string;
+      ht?: number;
       seat?: number;
       x?: number;
       y?: number;
@@ -186,7 +200,11 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
       }
     } else if (act?.type === 'splash:sync' && Array.isArray(act.grid) && Array.isArray(act.painters)) {
       simRef.current.grid = Int8Array.from(act.grid);
-      simRef.current.painters = act.painters;
+      const clonedPainters = act.painters.map((p) => ({ ...p }));
+      timelineRef.current.push(act.ht ?? performance.now(), { painters: clonedPainters });
+      if (simRef.current.painters.length === 0 || act.status === 'gameover') {
+        simRef.current.painters = clonedPainters.map((p) => ({ ...p }));
+      }
       if (act.star) simRef.current.star = act.star;
       if (typeof act.timeLeft === 'number') setTimeLeft(act.timeLeft);
       if (Array.isArray(act.counts)) setCounts(act.counts);
@@ -230,8 +248,6 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
     let last = performance.now();
     let lastSyncSent = 0;
     let lastSpecSent = 0;
-    let lastClientVecSent = 0;
-    let prevClientVec = { x: 0, y: 0 };
 
     const getKeyVec = (seat: number): StickVec => {
       const k = keysRef.current;
@@ -292,12 +308,45 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
           lx = kv.x;
           ly = kv.y;
         }
-        const changed =
-          Math.abs(lx - prevClientVec.x) > 0.04 || Math.abs(ly - prevClientVec.y) > 0.04;
-        if ((changed || Math.hypot(lx, ly) > 0.05) && now - lastClientVecSent > 48) {
-          lastClientVecSent = now;
-          prevClientVec = { x: lx, y: ly };
+        if (inputGateRef.current.shouldSend(lx, ly, now)) {
           role.sendAction({ type: 'splash:input', seat: mySeat, x: lx, y: ly });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha } = sampled;
+          const prevBySeat = new Map(prev.painters.map((p) => [p.seat, p]));
+          s.painters = next.painters.map((np) => {
+            const pp = prevBySeat.get(np.seat) || np;
+            const authX = lerp(pp.x, np.x, alpha);
+            const authY = lerp(pp.y, np.y, alpha);
+
+            if (np.seat === mySeat && np.active && shellRef.current === 'playing') {
+              const pred = predMyRef.current;
+              if (!pred) {
+                predMyRef.current = { x: authX, y: authY };
+                return { ...np, x: authX, y: authY };
+              }
+              const speed = 225;
+              pred.x = Math.max(16, Math.min(W - 16, pred.x + lx * speed * dt));
+              pred.y = Math.max(16, Math.min(H - 16, pred.y + ly * speed * dt));
+              const rec = reconcilePredictedPos(pred.x, pred.y, authX, authY, dt, {
+                teleportDist: 130,
+                hardPullDist: 28,
+                gentleRate: 5,
+                firmRate: 14,
+              });
+              pred.x = rec.x;
+              pred.y = rec.y;
+              const col = Math.floor(pred.x / TILE);
+              const row = Math.floor(pred.y / TILE);
+              if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+                s.grid[row * COLS + col] = mySeat;
+              }
+              return { ...np, x: pred.x, y: pred.y };
+            }
+            return { ...np, x: authX, y: authY };
+          });
         }
       }
 
@@ -396,6 +445,7 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
           if (role?.enabled && role.isHost) {
             role.sendAction({
               type: 'splash:sync',
+              ht: Math.round(now),
               grid: Array.from(s.grid),
               painters: s.painters,
               star: s.star,
@@ -404,10 +454,11 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
               status: 'gameover',
             });
           }
-        } else if (role?.enabled && role.isHost && now - lastSyncSent > 55) {
+        } else if (role?.enabled && role.isHost && now - lastSyncSent > 36) {
           lastSyncSent = now;
           role.sendAction({
             type: 'splash:sync',
+            ht: Math.round(now),
             grid: Array.from(s.grid),
             painters: s.painters,
             star: s.star,
@@ -540,8 +591,8 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
       {!isOnline && <SplitscreenBackdrop activeCount={seatConfig.totalActive} avatars={seatConfig.avatars} />}
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center p-2 pt-11 pb-12">
-        <div className="w-full max-w-[92vw] flex items-center justify-center gap-2 mb-1.5 text-xs sm:text-sm font-bold tabular-nums flex-wrap">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center p-2 pt-11 pb-12">
+        <div className="shrink-0 w-full max-w-[92vw] flex items-center justify-center gap-2 mb-1.5 text-xs sm:text-sm font-bold tabular-nums flex-wrap">
           {simRef.current.painters
             .filter((p) => p.active)
             .map((p) => {
@@ -565,7 +616,10 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
           </span>
         </div>
 
-        <div className="w-[min(94vw,114dvh)] max-h-[80dvh] aspect-[20/14] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+        >
           <canvas
             ref={canvasRef}
             width={W}
@@ -573,7 +627,7 @@ export const ColorSplashGame: React.FC<SplashProps> = ({
             data-testid="splash-canvas"
             className="w-full h-full block"
           />
-        </div>
+        </AspectBoard>
       </div>
 
       {isOnline && onlineRole ? (

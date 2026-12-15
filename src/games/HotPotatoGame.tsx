@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
@@ -7,6 +8,12 @@ import { soundEngine } from '@/src/audio/soundEngine';
 import { MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface HotPotatoProps {
@@ -109,6 +116,11 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
   const remoteInputsRef = useRef<Record<number, StickVec>>({});
   const dashPendingRef = useRef<Record<number, boolean>>({});
   const lastSeqRef = useRef(-1);
+  const timelineRef = useRef(
+    new SnapshotTimeline<{ runners: BombRunner[]; bombHolder: number; fuse: number }>(),
+  );
+  const inputGateRef = useRef(new InputRateGate(34, 16));
+  const predMyRef = useRef<{ x: number; y: number } | null>(null);
 
   const onlineSend = onlineRole?.sendAction;
   const onlineSub = onlineRole?.subscribeActions;
@@ -136,6 +148,9 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
     bombHolderRef.current = firstHolder;
     fuseRef.current = 11;
     passCooldownRef.current = 0.6;
+    timelineRef.current.reset();
+    inputGateRef.current.reset();
+    predMyRef.current = null;
     setBombSeat(firstHolder);
     setFuseLeft(11);
     setShellStatus('playing');
@@ -206,16 +221,7 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
     };
   }, [isOnline, onlineRole, triggerDash]);
 
-  useEffect(() => {
-    if (!isOnline || isHostSim || !onlineSend || !onlineRole) return;
-    const mySeat = onlineRole.mySeat;
-    const timer = window.setInterval(() => {
-      const k = keyInputsRef.current[mySeat] || { x: 0, y: 0 };
-      const j = joyInputsRef.current[mySeat] || { x: 0, y: 0 };
-      onlineSend({ type: 'hp:input', seat: mySeat, vec: Math.hypot(j.x, j.y) > 0.1 ? j : k });
-    }, 50);
-    return () => window.clearInterval(timer);
-  }, [isHostSim, isOnline, onlineRole, onlineSend]);
+  // Client input stream is event/rate-gated inside the RAF loop
 
   const handleNet = useCallback(
     (seq: number, rawAct: unknown) => {
@@ -223,6 +229,7 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
       lastSeqRef.current = seq;
       const act = rawAct as {
         type?: string;
+        ht?: number;
         seat?: number;
         vec?: StickVec;
         dash?: boolean;
@@ -235,7 +242,13 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
         if (act.vec) remoteInputsRef.current[act.seat] = act.vec;
         if (act.dash) dashPendingRef.current[act.seat] = true;
       } else if (act?.type === 'hp:state' && !isHostSim) {
-        if (Array.isArray(act.runners)) runnersRef.current = act.runners;
+        if (Array.isArray(act.runners)) {
+          timelineRef.current.push(act.ht ?? performance.now(), {
+            runners: act.runners.map((r) => ({ ...r })),
+            bombHolder: typeof act.bombHolder === 'number' ? act.bombHolder : bombHolderRef.current,
+            fuse: typeof act.fuse === 'number' ? act.fuse : fuseRef.current,
+          });
+        }
         if (typeof act.bombHolder === 'number') {
           bombHolderRef.current = act.bombHolder;
           setBombSeat(act.bombHolder);
@@ -276,6 +289,57 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
     const tick = (now: number) => {
       const dt = Math.min(0.04, (now - last) / 1000);
       last = now;
+
+      if (isOnline && !isHostSim && onlineRole) {
+        const mySeat = onlineRole.mySeat;
+        const k = keyInputsRef.current[mySeat] || { x: 0, y: 0 };
+        const j = joyInputsRef.current[mySeat] || { x: 0, y: 0 };
+        const vec = Math.hypot(j.x, j.y) > 0.1 ? j : k;
+        if (onlineSend && shellRef.current === 'playing' && inputGateRef.current.shouldSend(vec.x, vec.y, now)) {
+          onlineSend({ type: 'hp:input', seat: mySeat, vec });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha, extrapSec } = sampled;
+          const prevMap = new Map(prev.runners.map((r) => [r.seat, r]));
+          bombHolderRef.current = next.bombHolder;
+          fuseRef.current = lerp(prev.fuse, next.fuse, alpha);
+
+          runnersRef.current = next.runners.map((nr) => {
+            const pr = prevMap.get(nr.seat) || nr;
+            const authX = Math.max(36, Math.min(W - 36, lerp(pr.x, nr.x, alpha) + nr.vx * extrapSec * 0.65));
+            const authY = Math.max(36, Math.min(H - 36, lerp(pr.y, nr.y, alpha) + nr.vy * extrapSec * 0.65));
+
+            if (nr.seat === mySeat && nr.alive && shellRef.current === 'playing') {
+              const pred = predMyRef.current;
+              if (!pred) {
+                predMyRef.current = { x: authX, y: authY };
+                return { ...nr, x: authX, y: authY };
+              }
+              const mag = Math.hypot(vec.x, vec.y);
+              if (mag > 0.05) {
+                const isHolder = nr.seat === next.bombHolder;
+                const speed = nr.dashTimer > 0 ? 440 : isHolder ? 258 : 228;
+                pred.x = Math.max(36, Math.min(W - 36, pred.x + (vec.x / mag) * speed * dt));
+                pred.y = Math.max(36, Math.min(H - 36, pred.y + (vec.y / mag) * speed * dt));
+              }
+              const rec = reconcilePredictedPos(pred.x, pred.y, authX, authY, dt, {
+                teleportDist: 140,
+                hardPullDist: 30,
+                gentleRate: 5,
+                firmRate: 14,
+              });
+              pred.x = rec.x;
+              pred.y = rec.y;
+              return { ...nr, x: pred.x, y: pred.y };
+            }
+            if (nr.seat === mySeat && !nr.alive) predMyRef.current = null;
+            return { ...nr, x: authX, y: authY };
+          });
+        }
+      }
+
       const runners = runnersRef.current;
 
       if (isHostSim && shellRef.current === 'playing' && !countdownRef.current) {
@@ -388,10 +452,11 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
 
         if (isOnline && onlineSend) {
           syncAccum += dt;
-          if (syncAccum >= 0.05) {
+          if (syncAccum >= 0.036) {
             syncAccum = 0;
             onlineSend({
               type: 'hp:state',
+              ht: Math.round(now),
               runners: runners.filter((r) => r.active),
               bombHolder: bombHolderRef.current,
               fuse: fuseRef.current,
@@ -479,7 +544,7 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [isHostSim, isOnline, onlineSend, onlineSendSnap]);
+  }, [isHostSim, isOnline, onlineRole, onlineSend, onlineSendSnap]);
 
   const cornerPositions: Array<'bottom-left' | 'top-right' | 'top-left' | 'bottom-right'> = [
     'bottom-left',
@@ -534,18 +599,21 @@ export const HotPotatoGame: React.FC<HotPotatoProps> = ({
           />
         ))}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center px-3 pt-14 pb-6 gap-2">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center px-3 pt-14 pb-6 gap-2">
         <div
           style={{ backgroundColor: holderTheme.soft }}
-          className="px-4 py-1.5 rounded-xl border-2 border-[#2B2825] text-xs font-bold flex items-center gap-3"
+          className="shrink-0 px-4 py-1.5 rounded-xl border-2 border-[#2B2825] text-xs font-bold flex items-center gap-3"
         >
           <span>Bomb Holder: {seatConfig.avatars[bombSeat]?.name}</span>
           <span className="font-mono text-sm">{fuseLeft}s</span>
         </div>
 
-        <div className="w-[min(92vw,112dvh)] aspect-[820/540] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FEF0E6]">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FEF0E6]"
+        >
           <canvas ref={canvasRef} width={W} height={H} className="w-full h-full block" />
-        </div>
+        </AspectBoard>
       </div>
     </GameShell>
   );

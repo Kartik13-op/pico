@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
   AvatarProfile,
@@ -441,12 +442,8 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
     !currentSeatObj.isBot &&
     (isOnline ? !isCountingDown && activeSeat === onlineMySeat : !isCountingDown);
 
-  const gridClasses =
-    pairCount === 6
-      ? 'grid-cols-4 max-w-[min(86vw,58dvh)]'
-      : pairCount === 8
-        ? 'grid-cols-4 max-w-[min(86vw,58dvh)]'
-        : 'grid-cols-4 sm:grid-cols-6 max-w-[min(90vw,74dvh)]';
+  const gridColsClass = pairCount === 12 ? 'grid-cols-6' : 'grid-cols-4';
+  const gridAspect = pairCount === 6 ? 4 / 3 : pairCount === 8 ? 1 : 6 / 4;
 
   return (
     <GameShell
@@ -500,9 +497,9 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
         ))}
       </div>
 
-      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
-        <div className="w-full lg:flex-1 flex items-center justify-center min-h-0">
-          <div className={`grid gap-2.5 sm:gap-3 w-full ${gridClasses}`}>
+      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-4 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-hidden">
+        <AspectBoard aspectRatio={gridAspect} maxWidth={640}>
+          <div className={`grid gap-2 sm:gap-2.5 w-full h-full ${gridColsClass}`}>
             {cards.map((card, idx) => {
               const isFlipped = flipped.includes(idx);
               const isMatched = card.matchedBySeat !== null;
@@ -542,7 +539,7 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
                         borderColor: isMatched && ownerTheme ? ownerTheme.solid : '#2B2825',
                       }}
                     >
-                      <span className="text-3xl sm:text-4xl md:text-5xl leading-none">
+                      <span className="text-2xl sm:text-3xl md:text-4xl leading-none">
                         {card.emoji}
                       </span>
                     </div>
@@ -551,7 +548,7 @@ export const EmojiMemoryGame: React.FC<EmojiMemoryProps> = ({
               );
             })}
           </div>
-        </div>
+        </AspectBoard>
 
         <TurnOrderSidebar
           players={cornerPlayers}

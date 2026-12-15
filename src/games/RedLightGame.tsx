@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
 import { MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  SnapshotTimeline,
+  lerp,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface RedLightProps {
@@ -92,6 +98,10 @@ export const RedLightGame: React.FC<RedLightProps> = ({
   const avatarsRef = useRef(seatConfig.avatars);
   avatarsRef.current = seatConfig.avatars;
   const lastSeqRef = useRef(-1);
+  const timelineRef = useRef(
+    new SnapshotTimeline<{ runners: LaneRunner[]; light: LightState }>(),
+  );
+  const predMyXRef = useRef<number | null>(null);
 
   const onlineSend = onlineRole?.sendAction;
   const onlineSub = onlineRole?.subscribeActions;
@@ -108,6 +118,8 @@ export const RedLightGame: React.FC<RedLightProps> = ({
     lightRef.current = 'green';
     lightTimerRef.current = 2.0 + Math.random() * 1.4;
     holdingRef.current = {};
+    timelineRef.current.reset();
+    predMyXRef.current = null;
     setLight('green');
     setShellStatus('playing');
     setRoundSeed((s) => s + 1);
@@ -180,6 +192,7 @@ export const RedLightGame: React.FC<RedLightProps> = ({
       lastSeqRef.current = seq;
       const act = rawAct as {
         type?: string;
+        ht?: number;
         seat?: number;
         held?: boolean;
         runners?: LaneRunner[];
@@ -189,7 +202,12 @@ export const RedLightGame: React.FC<RedLightProps> = ({
       if (act?.type === 'rl:hold' && typeof act.seat === 'number' && isHostSim) {
         holdingRef.current[act.seat] = Boolean(act.held);
       } else if (act?.type === 'rl:state' && !isHostSim) {
-        if (Array.isArray(act.runners)) runnersRef.current = act.runners;
+        if (Array.isArray(act.runners)) {
+          timelineRef.current.push(act.ht ?? performance.now(), {
+            runners: act.runners.map((r) => ({ ...r })),
+            light: act.light || lightRef.current,
+          });
+        }
         if (act.light) {
           lightRef.current = act.light;
           setLight(act.light);
@@ -225,6 +243,37 @@ export const RedLightGame: React.FC<RedLightProps> = ({
     const tick = (now: number) => {
       const dt = Math.min(0.04, (now - last) / 1000);
       last = now;
+
+      if (isOnline && !isHostSim && onlineRole) {
+        const mySeat = onlineRole.mySeat;
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha } = sampled;
+          const prevMap = new Map(prev.runners.map((r) => [r.seat, r]));
+          runnersRef.current = next.runners.map((nr) => {
+            const pr = prevMap.get(nr.seat) || nr;
+            const authX = Math.max(START_X, Math.min(FINISH_X, lerp(pr.x, nr.x, alpha)));
+            if (nr.seat === mySeat && shellRef.current === 'playing') {
+              if (predMyXRef.current === null || (nr.caughtFlash > 0 && pr.caughtFlash <= 0)) {
+                predMyXRef.current = authX;
+                return { ...nr, x: authX };
+              }
+              const sprinting = Boolean(holdingRef.current[mySeat]) && next.light !== 'red';
+              const nextPred = Math.min(FINISH_X, predMyXRef.current + (sprinting ? 185 * dt : 0));
+              const rec = reconcilePredictedPos(nextPred, 0, authX, 0, dt, {
+                teleportDist: 75,
+                hardPullDist: 22,
+                gentleRate: 5.5,
+                firmRate: 16,
+              });
+              predMyXRef.current = rec.x;
+              return { ...nr, x: rec.x };
+            }
+            return { ...nr, x: authX };
+          });
+        }
+      }
+
       const runners = runnersRef.current;
 
       if (isHostSim && shellRef.current === 'playing' && !countdownRef.current) {
@@ -284,10 +333,11 @@ export const RedLightGame: React.FC<RedLightProps> = ({
 
         if (isOnline && onlineSend) {
           syncAccum += dt;
-          if (syncAccum >= 0.05) {
+          if (syncAccum >= 0.036) {
             syncAccum = 0;
             onlineSend({
               type: 'rl:state',
+              ht: Math.round(now),
               runners: runners.filter((r) => r.active),
               light: lightRef.current,
             });
@@ -357,7 +407,7 @@ export const RedLightGame: React.FC<RedLightProps> = ({
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [isHostSim, isOnline, onlineSend, onlineSendSnap]);
+  }, [isHostSim, isOnline, onlineRole, onlineSend, onlineSendSnap]);
 
   const activeHumanSeats = useMemo(() => {
     if (isOnline && onlineRole) return [onlineRole.mySeat];
@@ -387,10 +437,10 @@ export const RedLightGame: React.FC<RedLightProps> = ({
     >
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-6 flex flex-col items-center justify-center gap-3">
+      <div className="w-full h-full min-h-0 max-w-5xl mx-auto px-3 pt-14 pb-6 flex flex-col items-center justify-center gap-3">
         {/* Lantern Indicator */}
         <div
-          className={`px-6 py-2 rounded-2xl border-2 border-[#2B2825] font-display font-bold text-lg shadow-xs ${
+          className={`shrink-0 px-6 py-2 rounded-2xl border-2 border-[#2B2825] font-display font-bold text-lg shadow-xs ${
             light === 'green'
               ? 'bg-[#6CC49E] text-[#2B2825]'
               : light === 'yellow'
@@ -401,12 +451,15 @@ export const RedLightGame: React.FC<RedLightProps> = ({
           {light === 'green' ? 'GREEN LIGHT — SPRINT!' : light === 'yellow' ? 'WATCH OUT...' : 'RED LIGHT — FREEZE!'}
         </div>
 
-        <div className="w-[min(92vw,116dvh)] aspect-[840/500] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+        >
           <canvas ref={canvasRef} width={W} height={H} className="w-full h-full block" />
-        </div>
+        </AspectBoard>
 
         {/* Hold-to-Sprint Tap Pads for Touch & Mouse */}
-        <div className="flex flex-wrap justify-center gap-2.5">
+        <div className="shrink-0 flex flex-wrap justify-center gap-2.5">
           {activeHumanSeats.map((seat) => {
             const av = seatConfig.avatars[seat];
             const theme = getThemeForAvatar(av, seat);

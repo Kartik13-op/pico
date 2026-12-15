@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, RotateCw, Shuffle } from 'lucide-react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { SubmarineSvg } from '@/src/components/svg/SubmarineSvg';
 import { soundEngine } from '@/src/audio/soundEngine';
@@ -663,8 +664,8 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
 
     const boardWidthClass =
       seatMeta.length <= 2
-        ? 'w-[min(88vw,440px)] md:w-[min(42vw,58dvh)] md:max-w-[480px]'
-        : 'w-[min(88vw,360px)] md:w-[min(38vw,35dvh)] md:min-w-[260px] md:max-w-[380px]';
+        ? 'w-[min(86vw,54dvh)] md:w-[min(42vw,54dvh)] md:max-w-[460px]'
+        : 'w-[min(86vw,44dvh)] md:w-[min(36vw,38dvh)] md:max-w-[380px]';
 
     return (
       <div
@@ -708,7 +709,7 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
             backgroundColor: theme.soft,
             borderColor: isShooterOwnBoard ? theme.border : '#2B2825',
           }}
-          className="relative w-full aspect-square rounded-2xl border-[3px] p-1.5 shadow-sm"
+          className="relative w-full aspect-square shrink-0 rounded-2xl border-[3px] p-1.5 shadow-sm"
         >
           <div
             style={gridTemplateStyle}
@@ -928,9 +929,9 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
         )}
 
         {phase === 'place' && (
-          <div className="my-auto w-full flex flex-col lg:flex-row items-center justify-center gap-5">
-            <div className="flex flex-col items-center gap-2.5">
-              <div className="flex items-center gap-2.5 text-sm font-display font-bold">
+          <div className="my-auto w-full h-full min-h-0 flex flex-col lg:flex-row items-center justify-center gap-5">
+            <div className="flex-1 w-full h-full min-w-0 min-h-0 flex flex-col items-center justify-center gap-2">
+              <div className="shrink-0 flex items-center gap-2.5 text-sm font-display font-bold">
                 <PicoBuddySvg
                   seat={myPlaceSeat}
                   avatar={waters[myPlaceSeat]?.avatar}
@@ -942,14 +943,16 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
                 </span>
               </div>
 
-              <div
+              <AspectBoard
+                aspectRatio={1}
+                maxWidth={540}
                 style={{ backgroundColor: placeTheme.soft }}
-                className="w-[min(86vw,54dvh)] lg:w-[min(48vw,66dvh)] aspect-square rounded-3xl border-[3px] border-[#2B2825] p-2 shadow-md"
-                onMouseLeave={() => !dragState && setHoverCell(null)}
+                className="rounded-3xl border-[3px] border-[#2B2825] p-2 shadow-md"
               >
                 <div
                   ref={placeGridRef}
                   style={gridTemplateStyle}
+                  onMouseLeave={() => !dragState && setHoverCell(null)}
                   className="relative w-full h-full grid gap-[2px]"
                 >
                   {Array.from({ length: gridSize }).map((_, r) =>
@@ -1022,7 +1025,7 @@ export const SubHuntGame: React.FC<SubHuntProps> = ({
                     </div>
                   ))}
                 </div>
-              </div>
+              </AspectBoard>
             </div>
 
             {/* Fleet Drag Dock */}

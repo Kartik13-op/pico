@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
@@ -7,6 +8,12 @@ import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface CrownTagProps {
@@ -123,6 +130,14 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
   const avatarsRef = useRef<Record<number, AvatarProfile>>({});
   const syncClockRef = useRef(0);
   const specClockRef = useRef(0);
+  const timelineRef = useRef(
+    new SnapshotTimeline<{
+      runners: Array<{ seat: number; x: number; y: number; vx: number; vy: number; dashTimer: number; score: number }>;
+      crown: { holder: number | null; x: number; y: number };
+    }>(),
+  );
+  const inputGateRef = useRef(new InputRateGate(34, 16));
+  const predMyRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     shellRef.current = shellStatus;
@@ -153,6 +168,9 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
       };
     });
     crownRef.current = { holder: null, x: W / 2, y: H / 2, stealCd: 0 };
+    timelineRef.current.reset();
+    inputGateRef.current.reset();
+    predMyRef.current = null;
     setScores(Array(7).fill(0));
     setCrownHolder(null);
     setWinnerSeat(null);
@@ -209,10 +227,19 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
     (_seq: number, rawAct: unknown) => {
       const act = rawAct as {
         type?: string;
+        ht?: number;
         seat?: number;
         dx?: number;
         dy?: number;
-        runners?: Array<{ seat: number; x: number; y: number; score: number }>;
+        runners?: Array<{
+          seat: number;
+          x: number;
+          y: number;
+          vx?: number;
+          vy?: number;
+          dashTimer?: number;
+          score: number;
+        }>;
         crown?: { holder: number | null; x: number; y: number };
         winner?: number | null;
       };
@@ -221,23 +248,23 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
       } else if (act?.type === 'crowntag:dash' && typeof act.seat === 'number' && onlineIsHost) {
         triggerDash(act.seat, true);
       } else if (act?.type === 'crowntag:sync' && !onlineIsHost) {
-        if (Array.isArray(act.runners)) {
-          for (const rr of act.runners) {
-            const target = runnersRef.current.find((p) => p.seat === rr.seat);
-            if (target) {
-              target.x = rr.x;
-              target.y = rr.y;
-              target.score = rr.score;
-            }
-          }
+        if (Array.isArray(act.runners) && act.crown) {
+          const snapRunners = act.runners.map((rr) => ({
+            seat: rr.seat,
+            x: rr.x,
+            y: rr.y,
+            vx: rr.vx ?? 0,
+            vy: rr.vy ?? 0,
+            dashTimer: rr.dashTimer ?? 0,
+            score: rr.score,
+          }));
+          timelineRef.current.push(act.ht ?? performance.now(), {
+            runners: snapRunners,
+            crown: { ...act.crown },
+          });
           const arr = Array(7).fill(0);
           for (const rr of act.runners) arr[rr.seat] = Math.floor(rr.score);
           setScores(arr);
-        }
-        if (act.crown) {
-          crownRef.current.holder = act.crown.holder;
-          crownRef.current.x = act.crown.x;
-          crownRef.current.y = act.crown.y;
           setCrownHolder(act.crown.holder);
         }
         if (typeof act.winner === 'number' && shellRef.current === 'playing') {
@@ -309,16 +336,7 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
     [isOnline, onlineMySeat, setup.inputMode],
   );
 
-  // Client input stream
-  useEffect(() => {
-    if (!isOnline || onlineIsHost || !onlineSend) return;
-    const t = window.setInterval(() => {
-      if (shellRef.current !== 'playing') return;
-      const vec = readHumanInput(onlineMySeat);
-      onlineSend({ type: 'crowntag:input', seat: onlineMySeat, dx: vec.x, dy: vec.y });
-    }, 55);
-    return () => window.clearInterval(t);
-  }, [isOnline, onlineIsHost, onlineMySeat, onlineSend, readHumanInput]);
+  // Client input stream is event/rate-gated inside the RAF loop for low latency
 
   // Physics loop
   useEffect(() => {
@@ -424,6 +442,77 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
 
+      if (isOnline && !onlineIsHost) {
+        const localVec = readHumanInput(onlineMySeat);
+        if (onlineSend && shellRef.current === 'playing' && inputGateRef.current.shouldSend(localVec.x, localVec.y, now)) {
+          onlineSend({ type: 'crowntag:input', seat: onlineMySeat, dx: localVec.x, dy: localVec.y });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha, extrapSec } = sampled;
+          const prevBySeat = new Map(prev.runners.map((r) => [r.seat, r]));
+          crownRef.current.holder = next.crown.holder;
+
+          for (const nr of next.runners) {
+            const target = runnersRef.current.find((p) => p.seat === nr.seat);
+            if (!target) continue;
+            const pr = prevBySeat.get(nr.seat) || nr;
+            const authX = Math.max(20 + R, Math.min(W - 20 - R, lerp(pr.x, nr.x, alpha) + nr.vx * extrapSec * 0.65));
+            const authY = Math.max(20 + R, Math.min(H - 20 - R, lerp(pr.y, nr.y, alpha) + nr.vy * extrapSec * 0.65));
+            target.score = nr.score;
+            target.dashTimer = lerp(pr.dashTimer, nr.dashTimer, alpha);
+
+            if (nr.seat === onlineMySeat && shellRef.current === 'playing') {
+              const pred = predMyRef.current;
+              if (!pred) {
+                predMyRef.current = { x: authX, y: authY };
+                target.x = authX;
+                target.y = authY;
+              } else {
+                const speed = target.dashTimer > 0 ? 410 : next.crown.holder === onlineMySeat ? 235 : 265;
+                pred.x = Math.max(20 + R, Math.min(W - 20 - R, pred.x + localVec.x * speed * dt));
+                pred.y = Math.max(20 + R, Math.min(H - 20 - R, pred.y + localVec.y * speed * dt));
+                for (const pil of PILLARS) {
+                  const dx = pred.x - pil.x;
+                  const dy = pred.y - pil.y;
+                  const dist = Math.hypot(dx, dy);
+                  const minD = R + pil.r;
+                  if (dist < minD && dist > 0.01) {
+                    pred.x = pil.x + (dx / dist) * minD;
+                    pred.y = pil.y + (dy / dist) * minD;
+                  }
+                }
+                const rec = reconcilePredictedPos(pred.x, pred.y, authX, authY, dt, {
+                  teleportDist: 140,
+                  hardPullDist: 32,
+                  gentleRate: 5,
+                  firmRate: 14,
+                });
+                pred.x = rec.x;
+                pred.y = rec.y;
+                target.x = pred.x;
+                target.y = pred.y;
+              }
+            } else {
+              target.x = authX;
+              target.y = authY;
+            }
+          }
+
+          if (next.crown.holder !== null) {
+            const king = runnersRef.current.find((p) => p.seat === next.crown.holder);
+            if (king) {
+              crownRef.current.x = king.x;
+              crownRef.current.y = king.y;
+            }
+          } else {
+            crownRef.current.x = lerp(prev.crown.x, next.crown.x, alpha);
+            crownRef.current.y = lerp(prev.crown.y, next.crown.y, alpha);
+          }
+        }
+      }
+
       if (shellRef.current === 'playing' && !countdownRef.current && (!isOnline || onlineIsHost)) {
         const crown = crownRef.current;
         crown.stealCd = Math.max(0, crown.stealCd - dt);
@@ -462,8 +551,10 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
           }
 
           const speed = p.dashTimer > 0 ? 410 : crown.holder === p.seat ? 235 : 265;
-          p.x += input.x * speed * dt;
-          p.y += input.y * speed * dt;
+          p.vx = input.x * speed;
+          p.vy = input.y * speed;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
 
           p.x = Math.max(20 + R, Math.min(W - 20 - R, p.x));
           p.y = Math.max(20 + R, Math.min(H - 20 - R, p.y));
@@ -539,10 +630,14 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
               if (isOnline && onlineSend) {
                 onlineSend({
                   type: 'crowntag:sync',
+                  ht: Math.round(now),
                   runners: runnersRef.current.map((r) => ({
                     seat: r.seat,
                     x: Math.round(r.x),
                     y: Math.round(r.y),
+                    vx: Math.round(r.vx),
+                    vy: Math.round(r.vy),
+                    dashTimer: Number(r.dashTimer.toFixed(2)),
                     score: Number(r.score.toFixed(1)),
                   })),
                   crown: { holder: crown.holder, x: Math.round(crown.x), y: Math.round(crown.y) },
@@ -557,14 +652,18 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
         for (const r of runnersRef.current) nextScores[r.seat] = Math.floor(r.score);
         setScores(nextScores);
 
-        if (isOnline && onlineSend && now - syncClockRef.current > 45) {
+        if (isOnline && onlineSend && now - syncClockRef.current > 36) {
           syncClockRef.current = now;
           onlineSend({
             type: 'crowntag:sync',
+            ht: Math.round(now),
             runners: runnersRef.current.map((r) => ({
               seat: r.seat,
               x: Math.round(r.x),
               y: Math.round(r.y),
+              vx: Math.round(r.vx),
+              vy: Math.round(r.vy),
+              dashTimer: Number(r.dashTimer.toFixed(2)),
               score: Number(r.score.toFixed(1)),
             })),
             crown: { holder: crown.holder, x: Math.round(crown.x), y: Math.round(crown.y) },
@@ -632,8 +731,8 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
       />
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center px-3 pt-12 pb-3 gap-2">
-        <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center px-3 pt-12 pb-3 gap-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-center gap-2">
           {seatConfig.map((s) => {
             const theme = getThemeForAvatar(s.avatar, s.seat);
             const hasCrown = crownHolder === s.seat;
@@ -654,9 +753,12 @@ export const CrownTagGame: React.FC<CrownTagProps> = ({
           })}
         </div>
 
-        <div className="w-[min(94vw,126dvh)] aspect-[880/560] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FAF7F2]">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#FAF7F2]"
+        >
           <canvas ref={canvasRef} width={W} height={H} className="w-full h-full block" />
-        </div>
+        </AspectBoard>
       </div>
 
       {showTouchPads &&

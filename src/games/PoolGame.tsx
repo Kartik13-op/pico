@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
   createInitialPoolBalls,
@@ -504,13 +505,17 @@ export const PoolGame: React.FC<PoolProps> = ({
     >
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full max-w-6xl mx-auto px-3 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
-        <div className="flex flex-col items-center gap-2 flex-1 min-w-0">
-          <span className="px-3.5 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
+      <div className="w-full h-full max-w-6xl mx-auto px-3 pt-14 pb-4 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-hidden">
+        <div className="flex flex-col items-center gap-2 flex-1 w-full h-full min-w-0 min-h-0">
+          <span className="shrink-0 px-3.5 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
             {hud.statusText}
           </span>
 
-          <div className="w-[min(90vw,108dvh)] lg:w-full max-w-[780px] aspect-[860/480] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+          <AspectBoard
+            aspectRatio={POOL_W / POOL_H}
+            maxWidth={860}
+            className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+          >
             <canvas
               ref={canvasRef}
               width={POOL_W}
@@ -523,7 +528,7 @@ export const PoolGame: React.FC<PoolProps> = ({
               style={{ touchAction: 'none' }}
               className="w-full h-full block cursor-crosshair"
             />
-          </div>
+          </AspectBoard>
         </div>
 
         <TurnOrderSidebar

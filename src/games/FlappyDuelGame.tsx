@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
@@ -501,7 +502,11 @@ export const FlappyDuelGame: React.FC<FlappyDuelProps> = ({
           );
         })}
 
-        <div className="relative z-10 w-[min(94vw,126dvh)] aspect-[880/560] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+        <AspectBoard
+          aspectRatio={W / H}
+          stageClassName="relative z-10 px-4"
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+        >
           <canvas
             ref={canvasRef}
             width={W}
@@ -509,7 +514,7 @@ export const FlappyDuelGame: React.FC<FlappyDuelProps> = ({
             data-testid="flappy-canvas"
             className="w-full h-full block cursor-pointer"
           />
-        </div>
+        </AspectBoard>
 
         <p className="relative z-10 text-[11px] font-bold text-[#2B2825]/80 bg-[#FAF7F2]/85 px-3 py-1 rounded-xl border border-[#2B2825]/15 text-center">
           {totalBirds >= 3

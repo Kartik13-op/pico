@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
@@ -7,6 +8,12 @@ import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface BerryDropProps {
@@ -104,6 +111,14 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
   const countdownRef = useRef<boolean>(isCountingDown);
   const avatarsRef = useRef<Record<number, AvatarProfile>>({});
   const syncClockRef = useRef(0);
+  const timelineRef = useRef(
+    new SnapshotTimeline<{
+      catchers: Array<{ seat: number; x: number; score: number; boostTimer: number }>;
+      drops: FallingDrop[];
+    }>(),
+  );
+  const inputGateRef = useRef(new InputRateGate(34, 16));
+  const predMyXRef = useRef<number | null>(null);
 
   useEffect(() => {
     shellRef.current = shellStatus;
@@ -129,6 +144,9 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
     dropsRef.current = [];
     spawnTimerRef.current = 0;
     clockRef.current = ROUND_SECONDS;
+    timelineRef.current.reset();
+    inputGateRef.current.reset();
+    predMyXRef.current = null;
     setScores([0, 0, 0, 0]);
     setTimeLeft(ROUND_SECONDS);
     setWinnerSeat(null);
@@ -185,9 +203,10 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
     (_seq: number, rawAct: unknown) => {
       const act = rawAct as {
         type?: string;
+        ht?: number;
         seat?: number;
         dx?: number;
-        catchers?: Array<{ seat: number; x: number; score: number }>;
+        catchers?: Array<{ seat: number; x: number; score: number; boostTimer?: number }>;
         drops?: FallingDrop[];
         timeLeft?: number;
         winner?: number;
@@ -197,19 +216,20 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
       } else if (act?.type === 'berry:boost' && typeof act.seat === 'number' && onlineIsHost) {
         triggerBoost(act.seat, true);
       } else if (act?.type === 'berry:sync' && !onlineIsHost) {
-        if (Array.isArray(act.catchers)) {
-          for (const cc of act.catchers) {
-            const target = catchersRef.current.find((p) => p.seat === cc.seat);
-            if (target) {
-              target.x = cc.x;
-              target.score = cc.score;
-            }
-          }
+        if (Array.isArray(act.catchers) && Array.isArray(act.drops)) {
+          timelineRef.current.push(act.ht ?? performance.now(), {
+            catchers: act.catchers.map((cc) => ({
+              seat: cc.seat,
+              x: cc.x,
+              score: cc.score,
+              boostTimer: cc.boostTimer ?? 0,
+            })),
+            drops: act.drops.map((d) => ({ ...d })),
+          });
           const arr = [0, 0, 0, 0];
           for (const cc of act.catchers) arr[cc.seat] = cc.score;
           setScores(arr);
         }
-        if (Array.isArray(act.drops)) dropsRef.current = act.drops;
         if (typeof act.timeLeft === 'number') setTimeLeft(act.timeLeft);
         if (typeof act.winner === 'number' && shellRef.current === 'playing') {
           setWinnerSeat(act.winner);
@@ -254,14 +274,7 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
     [isOnline, onlineMySeat, setup.inputMode],
   );
 
-  useEffect(() => {
-    if (!isOnline || onlineIsHost || !onlineSend) return;
-    const t = window.setInterval(() => {
-      if (shellRef.current !== 'playing') return;
-      onlineSend({ type: 'berry:input', seat: onlineMySeat, dx: readDirX(onlineMySeat) });
-    }, 55);
-    return () => window.clearInterval(t);
-  }, [isOnline, onlineIsHost, onlineMySeat, onlineSend, readDirX]);
+  // Client input stream is event/rate-gated inside the RAF loop for low latency
 
   useEffect(() => {
     let raf = 0;
@@ -342,6 +355,60 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
 
+      if (isOnline && !onlineIsHost) {
+        const dx = readDirX(onlineMySeat);
+        if (onlineSend && shellRef.current === 'playing' && inputGateRef.current.shouldSend(dx, 0, now)) {
+          onlineSend({ type: 'berry:input', seat: onlineMySeat, dx });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha, extrapSec } = sampled;
+          const prevCatcherMap = new Map(prev.catchers.map((c) => [c.seat, c]));
+          for (const nc of next.catchers) {
+            const target = catchersRef.current.find((p) => p.seat === nc.seat);
+            if (!target) continue;
+            const pc = prevCatcherMap.get(nc.seat) || nc;
+            const authX = Math.max(R + 12, Math.min(W - R - 12, lerp(pc.x, nc.x, alpha)));
+            target.score = nc.score;
+            target.boostTimer = lerp(pc.boostTimer, nc.boostTimer, alpha);
+
+            if (nc.seat === onlineMySeat && shellRef.current === 'playing') {
+              if (predMyXRef.current === null) {
+                predMyXRef.current = authX;
+                target.x = authX;
+              } else {
+                const spd = target.boostTimer > 0 ? 480 : 320;
+                const nextPredX = Math.max(
+                  R + 12,
+                  Math.min(W - R - 12, predMyXRef.current + dx * spd * dt),
+                );
+                const rec = reconcilePredictedPos(nextPredX, 0, authX, 0, dt, {
+                  teleportDist: 140,
+                  hardPullDist: 30,
+                  gentleRate: 5,
+                  firmRate: 14,
+                });
+                predMyXRef.current = rec.x;
+                target.x = rec.x;
+              }
+            } else {
+              target.x = authX;
+            }
+          }
+
+          const prevDropMap = new Map(prev.drops.map((d) => [d.id, d]));
+          dropsRef.current = next.drops.map((nd) => {
+            const pd = prevDropMap.get(nd.id);
+            const baseY = pd ? lerp(pd.y, nd.y, alpha) : nd.y - nd.vy * (1 - alpha) * 0.036;
+            return {
+              ...nd,
+              y: Math.max(-32, baseY + nd.vy * extrapSec),
+            };
+          });
+        }
+      }
+
       if (shellRef.current === 'playing' && !countdownRef.current && (!isOnline || onlineIsHost)) {
         clockRef.current = Math.max(0, clockRef.current - dt);
         setTimeLeft(Math.ceil(clockRef.current));
@@ -420,17 +487,29 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
           if (isOnline && onlineSend) {
             onlineSend({
               type: 'berry:sync',
-              catchers: catchersRef.current.map((c) => ({ seat: c.seat, x: Math.round(c.x), score: c.score })),
+              ht: Math.round(now),
+              catchers: catchersRef.current.map((c) => ({
+                seat: c.seat,
+                x: Math.round(c.x),
+                score: c.score,
+                boostTimer: Number(c.boostTimer.toFixed(2)),
+              })),
               drops: dropsRef.current,
               timeLeft: 0,
               winner: win,
             });
           }
-        } else if (isOnline && onlineSend && now - syncClockRef.current > 55) {
+        } else if (isOnline && onlineSend && now - syncClockRef.current > 36) {
           syncClockRef.current = now;
           onlineSend({
             type: 'berry:sync',
-            catchers: catchersRef.current.map((c) => ({ seat: c.seat, x: Math.round(c.x), score: c.score })),
+            ht: Math.round(now),
+            catchers: catchersRef.current.map((c) => ({
+              seat: c.seat,
+              x: Math.round(c.x),
+              score: c.score,
+              boostTimer: Number(c.boostTimer.toFixed(2)),
+            })),
             drops: dropsRef.current,
             timeLeft: Math.ceil(clockRef.current),
           });
@@ -492,8 +571,8 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
       />
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center px-3 pt-12 pb-3 gap-2">
-        <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center px-3 pt-12 pb-3 gap-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-center gap-2">
           <span className="px-3 py-1 rounded-xl bg-[#FFFDF8] border-2 border-[#2B2825] text-xs font-mono font-bold">
             {timeLeft}s
           </span>
@@ -514,9 +593,12 @@ export const BerryDropGame: React.FC<BerryDropProps> = ({
           })}
         </div>
 
-        <div className="w-[min(94vw,126dvh)] aspect-[880/560] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#E6F0FC]">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md bg-[#E6F0FC]"
+        >
           <canvas ref={canvasRef} width={W} height={H} className="w-full h-full block" />
-        </div>
+        </AspectBoard>
       </div>
 
       {showTouchPads &&

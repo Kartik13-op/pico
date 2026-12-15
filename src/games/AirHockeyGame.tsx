@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
@@ -579,7 +580,10 @@ export const AirHockeyGame: React.FC<AirHockeyProps> = ({
           </span>
         </div>
 
-        <div className="w-[min(96vw,138dvh)] aspect-[880/520] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+        >
           <canvas
             ref={canvasRef}
             width={W}
@@ -592,7 +596,7 @@ export const AirHockeyGame: React.FC<AirHockeyProps> = ({
             style={{ touchAction: 'none' }}
             className="w-full h-full block cursor-grab active:cursor-grabbing"
           />
-        </div>
+        </AspectBoard>
 
         {showTouchSticks &&
           malletsRef.current

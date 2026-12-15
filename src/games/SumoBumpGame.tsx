@@ -1,12 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
 import { soundEngine } from '@/src/audio/soundEngine';
-import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
+import { MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 import { PartyOnlineRole } from '@/src/games/TankMazeGame';
 
 interface SumoProps {
@@ -136,6 +143,11 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
       color: '#FFFFFF',
     })),
   });
+  const timelineRef = useRef(
+    new SnapshotTimeline<{ players: SumoPlayer[]; ringRadius: number; round: number }>(),
+  );
+  const inputGateRef = useRef(new InputRateGate(34, 16));
+  const predMyRef = useRef<{ x: number; y: number; vx: number; vy: number; round: number } | null>(null);
 
   useEffect(() => {
     shellRef.current = shellStatus;
@@ -159,6 +171,9 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
         s.round = 1;
         setRoundNum(1);
       }
+      timelineRef.current.reset();
+      inputGateRef.current.reset();
+      predMyRef.current = null;
       setRoundSeed((prev) => prev + 1);
 
       const spawnOffsets = [
@@ -237,6 +252,7 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
       lastActionSeqRef.current = seq;
       const act = rawAct as {
         type?: string;
+        ht?: number;
         seat?: number;
         x?: number;
         y?: number;
@@ -254,11 +270,24 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
           triggerDash(act.seat);
         }
       } else if (act?.type === 'sumo:sync' && Array.isArray(act.players)) {
-        simRef.current.players = act.players;
-        if (typeof act.ringRadius === 'number') simRef.current.ringRadius = act.ringRadius;
-        if (typeof act.round === 'number') {
-          simRef.current.round = act.round;
-          setRoundNum(act.round);
+        const nextRound = typeof act.round === 'number' ? act.round : simRef.current.round;
+        if (nextRound !== simRef.current.round) {
+          timelineRef.current.reset();
+          predMyRef.current = null;
+          simRef.current.round = nextRound;
+          setRoundNum(nextRound);
+        }
+        const clonedPlayers = act.players.map((p) => ({ ...p }));
+        const nextRadius =
+          typeof act.ringRadius === 'number' ? act.ringRadius : simRef.current.ringRadius;
+        timelineRef.current.push(act.ht ?? performance.now(), {
+          players: clonedPlayers,
+          ringRadius: nextRadius,
+          round: nextRound,
+        });
+        if (simRef.current.players.length === 0 || act.status === 'gameover') {
+          simRef.current.players = clonedPlayers.map((p) => ({ ...p }));
+          simRef.current.ringRadius = nextRadius;
         }
         setScores(act.players.map((p) => p.wins));
         if (typeof act.winnerSeat === 'number') setWinnerSeat(act.winnerSeat);
@@ -354,8 +383,6 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
     let last = performance.now();
     let lastSyncSent = 0;
     let lastSpecSent = 0;
-    let lastClientVecSent = 0;
-    let prevClientVec = { x: 0, y: 0 };
 
     const getKeyboardVec = (seat: number): StickVec => {
       const k = keysRef.current;
@@ -407,12 +434,55 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
           lx = kv.x;
           ly = kv.y;
         }
-        const changed =
-          Math.abs(lx - prevClientVec.x) > 0.04 || Math.abs(ly - prevClientVec.y) > 0.04;
-        if ((changed || Math.hypot(lx, ly) > 0.05) && now - lastClientVecSent > 48) {
-          lastClientVecSent = now;
-          prevClientVec = { x: lx, y: ly };
+        if (inputGateRef.current.shouldSend(lx, ly, now)) {
           role.sendAction({ type: 'sumo:input', seat: mySeat, x: lx, y: ly });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha, extrapSec } = sampled;
+          s.ringRadius = lerp(prev.ringRadius, next.ringRadius, alpha);
+          const prevBySeat = new Map(prev.players.map((p) => [p.seat, p]));
+
+          s.players = next.players.map((np) => {
+            const pp = prevBySeat.get(np.seat) || np;
+            const authX = lerp(pp.x, np.x, alpha) + np.vx * extrapSec * 0.65;
+            const authY = lerp(pp.y, np.y, alpha) + np.vy * extrapSec * 0.65;
+            const vx = lerp(pp.vx, np.vx, alpha);
+            const vy = lerp(pp.vy, np.vy, alpha);
+            const scaleX = lerp(pp.scaleX, np.scaleX, alpha);
+            const scaleY = lerp(pp.scaleY, np.scaleY, alpha);
+
+            if (np.seat === mySeat && np.alive && shellRef.current === 'playing') {
+              const pred = predMyRef.current;
+              if (!pred || pred.round !== next.round || !pp.alive) {
+                predMyRef.current = { x: authX, y: authY, vx, vy, round: next.round };
+                return { ...np, x: authX, y: authY, vx, vy, scaleX, scaleY };
+              }
+              const accel = 720;
+              pred.vx += lx * accel * dt;
+              pred.vy += ly * accel * dt;
+              const damp = Math.pow(0.08, dt);
+              pred.vx *= damp;
+              pred.vy *= damp;
+              pred.x += pred.vx * dt;
+              pred.y += pred.vy * dt;
+              const rec = reconcilePredictedPos(pred.x, pred.y, authX, authY, dt, {
+                teleportDist: 145,
+                hardPullDist: 34,
+                gentleRate: 4.8,
+                firmRate: 13,
+              });
+              pred.x = rec.x;
+              pred.y = rec.y;
+              return { ...np, x: pred.x, y: pred.y, vx: pred.vx, vy: pred.vy, scaleX, scaleY };
+            }
+
+            if (np.seat === mySeat && !np.alive) {
+              predMyRef.current = null;
+            }
+            return { ...np, x: authX, y: authY, vx, vy, scaleX, scaleY };
+          });
         }
       }
 
@@ -571,6 +641,7 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
                 if (role?.enabled && role.isHost) {
                   role.sendAction({
                     type: 'sumo:sync',
+                    ht: Math.round(now),
                     players: s.players,
                     ringRadius: s.ringRadius,
                     round: s.round,
@@ -595,10 +666,11 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
           if (pt.life <= 0) pt.active = false;
         }
 
-        if (role?.enabled && role.isHost && now - lastSyncSent > 45) {
+        if (role?.enabled && role.isHost && now - lastSyncSent > 36) {
           lastSyncSent = now;
           role.sendAction({
             type: 'sumo:sync',
+            ht: Math.round(now),
             players: s.players,
             ringRadius: s.ringRadius,
             round: s.round,
@@ -742,8 +814,8 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
       {!isOnline && <SplitscreenBackdrop activeCount={seatConfig.totalActive} avatars={seatConfig.avatars} />}
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center p-2 pt-11 pb-12">
-        <div className="flex items-center gap-2 mb-1.5 text-xs sm:text-sm font-bold tabular-nums flex-wrap justify-center">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center p-2 pt-11 pb-12">
+        <div className="shrink-0 flex items-center gap-2 mb-1.5 text-xs sm:text-sm font-bold tabular-nums flex-wrap justify-center">
           <span className="px-2.5 py-0.5 rounded-lg bg-[#FFFDF8] border border-[#2B2825]/15 text-[#2B2825]">
             Round {roundNum}
           </span>
@@ -767,7 +839,11 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
             })}
         </div>
 
-        <div className="w-[min(92vw,78dvh)] aspect-square rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+        <AspectBoard
+          aspectRatio={1}
+          maxWidth={640}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+        >
           <canvas
             ref={canvasRef}
             width={SIZE}
@@ -775,7 +851,7 @@ export const SumoBumpGame: React.FC<SumoProps> = ({
             data-testid="sumo-canvas"
             className="w-full h-full block"
           />
-        </div>
+        </AspectBoard>
       </div>
 
       {isOnline && onlineRole ? (

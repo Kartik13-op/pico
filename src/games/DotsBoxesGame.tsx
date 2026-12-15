@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
@@ -249,9 +250,13 @@ export const DotsBoxesGame: React.FC<DotsBoxesProps> = ({
     >
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
+      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-4 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-hidden">
         {/* Left: Cozy Squares Board with Avatar-Filled Boxes */}
-        <div className="w-[min(88vw,64dvh)] lg:w-[min(56vw,74dvh)] aspect-square bg-[#FFFDF8] rounded-3xl border-[3px] border-[#2B2825] p-3 shadow-md flex items-center justify-center shrink-0">
+        <AspectBoard
+          aspectRatio={1}
+          maxWidth={600}
+          className="bg-[#FFFDF8] rounded-3xl border-[3px] border-[#2B2825] p-3 shadow-md flex items-center justify-center"
+        >
           <svg viewBox={`0 0 ${svgSize} ${svgSize}`} className="w-full h-full select-none">
             {/* Completed Boxes filled with player's Avatar */}
             {board.boxes.map((row, br) =>
@@ -374,7 +379,7 @@ export const DotsBoxesGame: React.FC<DotsBoxesProps> = ({
               )),
             )}
           </svg>
-        </div>
+        </AspectBoard>
 
         {/* Right: Stacked Player Turn Order */}
         <TurnOrderSidebar

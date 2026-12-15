@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { LudoDiceSvg } from '@/src/components/svg/LudoDiceSvg';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
@@ -315,9 +316,13 @@ export const LudoGame: React.FC<LudoProps> = ({
     >
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-y-auto">
+      <div className="w-full h-full max-w-5xl mx-auto px-4 pt-14 pb-4 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-hidden">
         {/* Authentic 15x15 SVG Ludo Board */}
-        <div className="w-[min(84vw,58dvh)] lg:w-[min(54vw,80dvh)] aspect-square rounded-3xl border-[3px] border-[#2B2825] bg-[#FFFDF8] p-1.5 shadow-md shrink-0">
+        <AspectBoard
+          aspectRatio={1}
+          maxWidth={620}
+          className="rounded-3xl border-[3px] border-[#2B2825] bg-[#FFFDF8] p-1.5 shadow-md"
+        >
           <svg viewBox="0 0 600 600" className="w-full h-full rounded-2xl overflow-hidden">
             {LUDO_TRACK.map((cell, idx) => {
               let fill = '#FAF7F2';
@@ -493,7 +498,7 @@ export const LudoGame: React.FC<LudoProps> = ({
               );
             })}
           </svg>
-        </div>
+        </AspectBoard>
 
         {/* Right: Enlarged Active Player + Dice Tray + Stacked Turn List */}
         <TurnOrderSidebar

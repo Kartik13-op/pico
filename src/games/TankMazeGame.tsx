@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { CornerTouchPad, StickVec } from '@/src/components/CornerControls';
 import { SplitscreenBackdrop } from '@/src/components/SplitscreenBackdrop';
@@ -7,6 +8,13 @@ import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, GameMatchConfig, MatchSetupConfig, SpectatorSnapshot } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
 import { drawCanvasAvatar } from '@/src/utils/canvasAvatar';
+import {
+  InputRateGate,
+  SnapshotTimeline,
+  lerp,
+  lerpAngle,
+  reconcilePredictedPos,
+} from '@/src/utils/netSmoothing';
 
 export interface PartyOnlineRole {
   enabled: boolean;
@@ -53,6 +61,7 @@ interface BlasterPlayer {
 }
 
 interface ShellBullet {
+  id: number;
   active: boolean;
   owner: number;
   x: number;
@@ -157,6 +166,12 @@ export const TankMazeGame: React.FC<TankProps> = ({
     roundResetTimer: 0,
     round: 1,
   });
+  const nextBulletIdRef = useRef(1);
+  const timelineRef = useRef(
+    new SnapshotTimeline<{ tanks: BlasterPlayer[]; bullets: ShellBullet[]; round: number }>(),
+  );
+  const inputGateRef = useRef(new InputRateGate(34, 16));
+  const predMyRef = useRef<{ x: number; y: number; angle: number; round: number } | null>(null);
 
   useEffect(() => {
     shellRef.current = shellStatus;
@@ -179,6 +194,9 @@ export const TankMazeGame: React.FC<TankProps> = ({
         s.round = 1;
         setRoundNum(1);
       }
+      timelineRef.current.reset();
+      inputGateRef.current.reset();
+      predMyRef.current = null;
       setRoundSeed((prev) => prev + 1);
 
       const prevWins = s.tanks.map((t) => t.wins);
@@ -222,6 +240,7 @@ export const TankMazeGame: React.FC<TankProps> = ({
 
     const speed = 355;
     simRef.current.bullets.push({
+      id: nextBulletIdRef.current++,
       active: true,
       owner: seat,
       x: t.x + Math.cos(t.angle) * 24,
@@ -243,6 +262,7 @@ export const TankMazeGame: React.FC<TankProps> = ({
       lastActionSeqRef.current = seq;
       const act = rawAct as {
         type?: string;
+        ht?: number;
         seat?: number;
         x?: number;
         y?: number;
@@ -263,11 +283,23 @@ export const TankMazeGame: React.FC<TankProps> = ({
           fireBlaster(act.seat);
         }
       } else if (act?.type === 'tanks:sync' && Array.isArray(act.tanks) && Array.isArray(act.bullets)) {
-        simRef.current.tanks = act.tanks;
-        simRef.current.bullets = act.bullets;
-        if (typeof act.round === 'number') {
-          simRef.current.round = act.round;
-          setRoundNum(act.round);
+        const nextRound = typeof act.round === 'number' ? act.round : simRef.current.round;
+        if (nextRound !== simRef.current.round) {
+          timelineRef.current.reset();
+          predMyRef.current = null;
+          simRef.current.round = nextRound;
+          setRoundNum(nextRound);
+        }
+        const clonedTanks = act.tanks.map((t) => ({ ...t }));
+        const clonedBullets = act.bullets.map((b) => ({ ...b }));
+        timelineRef.current.push(act.ht ?? performance.now(), {
+          tanks: clonedTanks,
+          bullets: clonedBullets,
+          round: nextRound,
+        });
+        if (simRef.current.tanks.length === 0 || act.status === 'gameover') {
+          simRef.current.tanks = clonedTanks.map((t) => ({ ...t }));
+          simRef.current.bullets = clonedBullets.map((b) => ({ ...b }));
         }
         setScores(act.tanks.map((t) => t.wins));
         if (typeof act.winnerSeat === 'number') setWinnerSeat(act.winnerSeat);
@@ -348,8 +380,6 @@ export const TankMazeGame: React.FC<TankProps> = ({
     let last = performance.now();
     let lastSyncSent = 0;
     let lastSpecSent = 0;
-    let lastClientVecSent = 0;
-    let prevClientVec = { x: 0, y: 0 };
 
     const circleIntersectsRect = (cx: number, cy: number, r: number, rect: WallRect) => {
       const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
@@ -398,7 +428,7 @@ export const TankMazeGame: React.FC<TankProps> = ({
       const s = simRef.current;
       const role = onlineRef.current;
 
-      // Non-host online client sends local input vector ~20Hz
+      // Non-host online client streams rate-gated inputs and renders interpolated/predicted state
       if (role?.enabled && !role.isHost) {
         const mySeat = role.mySeat;
         let lx = sticksRef.current[mySeat]?.x || 0;
@@ -408,12 +438,65 @@ export const TankMazeGame: React.FC<TankProps> = ({
           lx = kv.x;
           ly = kv.y;
         }
-        const changed =
-          Math.abs(lx - prevClientVec.x) > 0.04 || Math.abs(ly - prevClientVec.y) > 0.04;
-        if ((changed || Math.hypot(lx, ly) > 0.05) && now - lastClientVecSent > 48) {
-          lastClientVecSent = now;
-          prevClientVec = { x: lx, y: ly };
+        if (inputGateRef.current.shouldSend(lx, ly, now)) {
           role.sendAction({ type: 'tanks:input', seat: mySeat, x: lx, y: ly });
+        }
+
+        const sampled = timelineRef.current.sample(now);
+        if (sampled) {
+          const { prev, next, alpha, extrapSec } = sampled;
+          const prevTanks = new Map(prev.tanks.map((t) => [t.seat, t]));
+          const prevBullets = new Map(prev.bullets.map((b) => [b.id, b]));
+
+          s.tanks = next.tanks.map((nt) => {
+            const pt = prevTanks.get(nt.seat) || nt;
+            const authX = lerp(pt.x, nt.x, alpha);
+            const authY = lerp(pt.y, nt.y, alpha);
+            const authAngle = lerpAngle(pt.angle, nt.angle, alpha);
+
+            if (nt.seat === mySeat && nt.alive && shellRef.current === 'playing') {
+              const pred = predMyRef.current;
+              if (!pred || pred.round !== next.round || !pt.alive) {
+                predMyRef.current = { x: authX, y: authY, angle: authAngle, round: next.round };
+                return { ...nt, x: authX, y: authY, angle: authAngle };
+              }
+              if (Math.hypot(lx, ly) > 0.1) {
+                pred.angle = Math.atan2(ly, lx);
+                const spd = 165;
+                const nx = pred.x + lx * spd * dt;
+                const ny = pred.y + ly * spd * dt;
+                if (!MAZE_WALLS.some((w) => circleIntersectsRect(nx, pred.y, 16, w))) {
+                  pred.x = nx;
+                }
+                if (!MAZE_WALLS.some((w) => circleIntersectsRect(pred.x, ny, 16, w))) {
+                  pred.y = ny;
+                }
+              } else {
+                pred.angle = lerpAngle(pred.angle, authAngle, Math.min(1, 12 * dt));
+              }
+              const rec = reconcilePredictedPos(pred.x, pred.y, authX, authY, dt, {
+                teleportDist: 110,
+                hardPullDist: 26,
+                gentleRate: 5,
+                firmRate: 14,
+              });
+              pred.x = rec.x;
+              pred.y = rec.y;
+              return { ...nt, x: pred.x, y: pred.y, angle: pred.angle };
+            }
+
+            if (nt.seat === mySeat && !nt.alive) {
+              predMyRef.current = null;
+            }
+            return { ...nt, x: authX, y: authY, angle: authAngle };
+          });
+
+          s.bullets = next.bullets.map((nb) => {
+            const pb = prevBullets.get(nb.id);
+            const bx = pb ? lerp(pb.x, nb.x, alpha) + nb.vx * extrapSec : nb.x + nb.vx * extrapSec;
+            const by = pb ? lerp(pb.y, nb.y, alpha) + nb.vy * extrapSec : nb.y + nb.vy * extrapSec;
+            return { ...nb, x: bx, y: by };
+          });
         }
       }
 
@@ -533,6 +616,7 @@ export const TankMazeGame: React.FC<TankProps> = ({
                 if (role?.enabled && role.isHost) {
                   role.sendAction({
                     type: 'tanks:sync',
+                    ht: Math.round(now),
                     tanks: s.tanks,
                     bullets: s.bullets.filter((b) => b.active),
                     round: s.round,
@@ -549,11 +633,12 @@ export const TankMazeGame: React.FC<TankProps> = ({
           }
         }
 
-        // Host broadcasts live 7P simulation snapshot at ~22Hz
-        if (role?.enabled && role.isHost && now - lastSyncSent > 45) {
+        // Host broadcasts timestamped 7P simulation snapshot at ~28Hz
+        if (role?.enabled && role.isHost && now - lastSyncSent > 36) {
           lastSyncSent = now;
           role.sendAction({
             type: 'tanks:sync',
+            ht: Math.round(now),
             tanks: s.tanks,
             bullets: s.bullets.filter((b) => b.active),
             round: s.round,
@@ -685,8 +770,8 @@ export const TankMazeGame: React.FC<TankProps> = ({
       )}
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center p-2 pt-11 pb-12">
-        <div className="flex items-center gap-1.5 mb-1.5 text-xs font-bold tabular-nums flex-wrap justify-center max-w-4xl">
+      <div className="relative z-10 w-full h-full min-h-0 flex flex-col items-center justify-center p-2 pt-11 pb-12">
+        <div className="shrink-0 flex items-center gap-1.5 mb-1.5 text-xs font-bold tabular-nums flex-wrap justify-center max-w-4xl">
           <span className="px-2.5 py-0.5 rounded-lg bg-[#FFFDF8] border border-[#2B2825]/15 text-[#2B2825]">
             Round {roundNum}
           </span>
@@ -710,7 +795,10 @@ export const TankMazeGame: React.FC<TankProps> = ({
           })}
         </div>
 
-        <div className="w-[min(94vw,122dvh)] max-h-[80dvh] aspect-[82/54] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+        >
           <canvas
             ref={canvasRef}
             width={W}
@@ -718,7 +806,7 @@ export const TankMazeGame: React.FC<TankProps> = ({
             data-testid="tanks-canvas"
             className="w-full h-full block"
           />
-        </div>
+        </AspectBoard>
       </div>
 
       {isOnline && onlineRole ? (

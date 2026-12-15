@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eraser, RotateCcw, Send, Sparkles, Trash2 } from 'lucide-react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
 import { DrawPhoneRoomState, OnlineRoom } from '@/src/types/pico';
@@ -338,7 +339,7 @@ export const DrawPhoneGame: React.FC<DrawPhoneGameProps> = ({
           </div>
         ) : drawPhoneState.phase === 'draw' ? (
           /* PHASE 2: DRAW ASSIGNED SENTENCE WITH 4-MIN TIMER */
-          <div className="w-full max-w-4xl flex flex-col gap-3">
+          <div className="w-full h-full max-w-4xl flex flex-col gap-2.5 min-h-0">
             {/* Top Prompt & 4-Min Timer */}
             <div className="bg-[#FFFDF8] border-2 border-[#2B2825] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -389,7 +390,10 @@ export const DrawPhoneGame: React.FC<DrawPhoneGameProps> = ({
             ) : (
               <>
                 {/* Drawing Canvas */}
-                <div className="w-full rounded-3xl border-[3px] border-[#2B2825] bg-[#FFFDF8] overflow-hidden shadow-md">
+                <AspectBoard
+                  aspectRatio={CANVAS_W / CANVAS_H}
+                  className="rounded-3xl border-[3px] border-[#2B2825] bg-[#FFFDF8] overflow-hidden shadow-md"
+                >
                   <canvas
                     ref={canvasRef}
                     width={CANVAS_W}
@@ -398,9 +402,9 @@ export const DrawPhoneGame: React.FC<DrawPhoneGameProps> = ({
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerUp}
                     onPointerCancel={handlePointerUp}
-                    className="w-full aspect-[18/11] max-h-[54dvh] block touch-none cursor-crosshair bg-[#FFFDF8]"
+                    className="w-full h-full block touch-none cursor-crosshair bg-[#FFFDF8]"
                   />
-                </div>
+                </AspectBoard>
 
                 {/* Drawing Toolbar */}
                 <div className="bg-[#FFFDF8] border-2 border-[#2B2825] rounded-2xl p-2.5 sm:px-4 flex flex-wrap items-center justify-between gap-2.5">

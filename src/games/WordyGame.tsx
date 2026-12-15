@@ -3,6 +3,7 @@ import { CornerDownLeft, Delete, EyeOff, Lock, Shuffle } from 'lucide-react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnCornerOverlay } from '@/src/components/TurnCornerOverlay';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
@@ -559,48 +560,50 @@ export const WordyGame: React.FC<WordyProps> = ({
             )}
           </div>
         ) : (
-          <div className="w-full grid grid-cols-1 min-[560px]:grid-cols-2 gap-4 lg:gap-7 items-center my-auto">
+          <div className="w-full h-full min-h-0 grid grid-cols-1 min-[560px]:grid-cols-2 gap-4 lg:gap-7 items-center my-auto">
             {/* Left Horizontal Part: 5x6 Letter Grid */}
-            <div className="flex flex-col items-center justify-center">
-              <div
-                className="grid grid-rows-6 gap-1.5 sm:gap-2 w-full max-w-[270px] sm:max-w-[325px]"
-                aria-label="Wordy letter grid"
-              >
-                {Array.from({ length: 6 }).map((_, rowIdx) => {
-                  const isSubmitted = rowIdx < activeGuesses.length;
-                  const isCurrent = rowIdx === activeGuesses.length && !onlineFinished;
-                  const rowWord = isSubmitted ? activeGuesses[rowIdx] : isCurrent ? current : '';
+            <div className="w-full h-full min-h-0 flex flex-col items-center justify-center">
+              <AspectBoard aspectRatio={5 / 6} maxWidth={330}>
+                <div
+                  className="grid grid-rows-6 gap-1.5 sm:gap-2 w-full h-full"
+                  aria-label="Wordy letter grid"
+                >
+                  {Array.from({ length: 6 }).map((_, rowIdx) => {
+                    const isSubmitted = rowIdx < activeGuesses.length;
+                    const isCurrent = rowIdx === activeGuesses.length && !onlineFinished;
+                    const rowWord = isSubmitted ? activeGuesses[rowIdx] : isCurrent ? current : '';
 
-                  return (
-                    <div
-                      key={rowIdx}
-                      className={`grid grid-cols-5 gap-1.5 sm:gap-2 ${
-                        isCurrent && shakeRow ? 'animate-pico-shake' : ''
-                      }`}
-                    >
-                      {Array.from({ length: 5 }).map((__, colIdx) => {
-                        const char = rowWord[colIdx] || '';
-                        const status: LetterStatus = isSubmitted
-                          ? activeEvals[rowIdx][colIdx]
-                          : char
-                            ? 'tbd'
-                            : 'empty';
+                    return (
+                      <div
+                        key={rowIdx}
+                        className={`grid grid-cols-5 gap-1.5 sm:gap-2 ${
+                          isCurrent && shakeRow ? 'animate-pico-shake' : ''
+                        }`}
+                      >
+                        {Array.from({ length: 5 }).map((__, colIdx) => {
+                          const char = rowWord[colIdx] || '';
+                          const status: LetterStatus = isSubmitted
+                            ? activeEvals[rowIdx][colIdx]
+                            : char
+                              ? 'tbd'
+                              : 'empty';
 
-                        return (
-                          <div
-                            key={colIdx}
-                            className={`aspect-square rounded-2xl border-2 flex items-center justify-center font-display font-bold text-xl sm:text-2xl transition-colors duration-200 ${tileStyle(
-                              status,
-                            )}`}
-                          >
-                            {char}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
+                          return (
+                            <div
+                              key={colIdx}
+                              className={`aspect-square rounded-2xl border-2 flex items-center justify-center font-display font-bold text-xl sm:text-2xl transition-colors duration-200 ${tileStyle(
+                                status,
+                              )}`}
+                            >
+                              {char}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </AspectBoard>
             </div>
 
             {/* Right Horizontal Part: Stats / Online Progress + Virtual Keyboard */}

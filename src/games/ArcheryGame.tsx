@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { soundEngine } from '@/src/audio/soundEngine';
 import { AvatarProfile, MatchSetupConfig } from '@/src/types/pico';
 import { getSeatAvatar, getThemeForAvatar } from '@/src/utils/avatarStore';
@@ -635,8 +636,8 @@ export const ArcheryGame: React.FC<ArcheryProps> = ({
     >
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full flex flex-col items-center justify-center p-2 pt-11">
-        <div className="w-full max-w-[94vw] flex items-center justify-center gap-4 mb-1.5 text-xs sm:text-sm font-semibold">
+      <div className="w-full h-full flex flex-col items-center justify-center p-2 pt-11 pb-3 gap-1.5">
+        <div className="shrink-0 w-full max-w-[94vw] flex items-center justify-center gap-4 text-xs sm:text-sm font-semibold">
           <div
             className="px-3 py-1 rounded-xl border border-[#2B2825]/15 tabular-nums"
             style={{ backgroundColor: t0.soft, color: t0.ink }}
@@ -658,7 +659,10 @@ export const ArcheryGame: React.FC<ArcheryProps> = ({
           </div>
         </div>
 
-        <div className="w-[min(96vw,136dvh)] max-h-[82dvh] aspect-[16/9] rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+        <AspectBoard
+          aspectRatio={W / H}
+          className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+        >
           <canvas
             ref={canvasRef}
             width={W}
@@ -671,7 +675,7 @@ export const ArcheryGame: React.FC<ArcheryProps> = ({
             style={{ touchAction: 'none' }}
             className="w-full h-full block cursor-crosshair"
           />
-        </div>
+        </AspectBoard>
       </div>
     </GameShell>
   );

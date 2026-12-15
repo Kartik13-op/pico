@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
   BOARD_SIZE,
@@ -580,14 +581,18 @@ export const CarromGame: React.FC<CarromProps> = ({
     >
       <CountdownOverlay countLabel={countLabel} />
 
-      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
-        <div className="flex flex-col items-center gap-2 shrink-0">
-          <span className="px-3 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
+      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-4 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-hidden">
+        <div className="flex-1 w-full h-full min-w-0 min-h-0 flex flex-col items-center justify-center gap-2">
+          <span className="shrink-0 px-3 py-1 rounded-xl bg-[#FFFDF8] border border-[#2B2825]/20 text-xs font-semibold text-[#2B2825] shadow-xs">
             {hud.statusText}
           </span>
 
           {/* 60FPS Canvas Carrom Board with Avatar Striker */}
-          <div className="w-[min(86vw,58dvh)] lg:w-[min(52vw,68dvh)] aspect-square rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md">
+          <AspectBoard
+            aspectRatio={1}
+            maxWidth={580}
+            className="rounded-3xl border-[3px] border-[#2B2825] overflow-hidden shadow-md"
+          >
             <canvas
               ref={canvasRef}
               width={BOARD_SIZE}
@@ -600,10 +605,10 @@ export const CarromGame: React.FC<CarromProps> = ({
               style={{ touchAction: 'none' }}
               className="w-full h-full block cursor-crosshair"
             />
-          </div>
+          </AspectBoard>
 
           {/* Tactile Baseline Striker Position Slider */}
-          <div className="w-[min(86vw,58dvh)] lg:w-[min(52vw,68dvh)] bg-[#FFFDF8] border border-[#2B2825]/20 rounded-2xl px-4 py-2 flex items-center gap-3 shadow-xs">
+          <div className="shrink-0 w-full max-w-[440px] bg-[#FFFDF8] border border-[#2B2825]/20 rounded-2xl px-4 py-2 flex items-center gap-3 shadow-xs">
             <span className="text-xs font-semibold text-[#6E685F] whitespace-nowrap">
               Slide Striker
             </span>

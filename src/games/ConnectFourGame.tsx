@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameShell, ShellStatus } from '@/src/components/GameShell';
 import { CountdownOverlay, useRoundCountdown } from '@/src/components/CountdownOverlay';
 import { TurnOrderSidebar } from '@/src/components/TurnOrderSidebar';
+import { AspectBoard } from '@/src/components/AspectBoard';
 import { PicoBuddySvg } from '@/src/components/svg/PicoBuddies';
 import { soundEngine } from '@/src/audio/soundEngine';
 import {
@@ -203,12 +204,16 @@ export const ConnectFourGame: React.FC<ConnectFourProps> = ({
     >
       {!isOnline && <CountdownOverlay countLabel={countLabel} />}
 
-      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-6 flex flex-col lg:flex-row items-center justify-center gap-6 overflow-y-auto">
+      <div className="w-full h-full max-w-5xl mx-auto px-3 pt-14 pb-4 flex flex-col lg:flex-row items-center justify-center gap-5 overflow-hidden">
         {/* Left: 7x6 Cozy Connect 4 Rack */}
-        <div className="bg-[#6BA4E8] border-[3px] border-[#2B2825] rounded-3xl p-3 sm:p-4 shadow-md shrink-0">
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 w-[min(86vw,540px)]">
+        <AspectBoard
+          aspectRatio={C4_COLS / C4_ROWS}
+          maxWidth={580}
+          className="bg-[#6BA4E8] border-[3px] border-[#2B2825] rounded-3xl p-2.5 sm:p-3.5 shadow-md flex items-center justify-center"
+        >
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 w-full h-full">
             {Array.from({ length: C4_COLS }).map((_, c) => (
-              <div key={c} className="flex flex-col gap-1.5 sm:gap-2.5">
+              <div key={c} className="grid grid-rows-6 gap-1.5 sm:gap-2 h-full">
                 {Array.from({ length: C4_ROWS }).map((__, r) => {
                   const occupant = board[r][c];
                   const t = occupant !== null ? getThemeForAvatar(seatAvatars[occupant], occupant) : null;
@@ -225,7 +230,7 @@ export const ConnectFourGame: React.FC<ConnectFourProps> = ({
                         backgroundColor: t ? t.soft : '#FAF7F2',
                         borderColor: winCell ? '#2B2825' : t ? t.solid : '#2B2825',
                       }}
-                      className={`aspect-square rounded-full border-2 flex items-center justify-center transition ${
+                      className={`w-full h-full aspect-square rounded-full border-2 flex items-center justify-center transition ${
                         winCell ? 'ring-4 ring-[#F2C14E] scale-105' : ''
                       } ${
                         canInteract && board[0][c] === null
@@ -248,7 +253,7 @@ export const ConnectFourGame: React.FC<ConnectFourProps> = ({
               </div>
             ))}
           </div>
-        </div>
+        </AspectBoard>
 
         {/* Right: Stacked Player Turn Sidebar */}
         <TurnOrderSidebar
